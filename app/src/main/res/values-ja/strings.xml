@@ -94,4 +94,7 @@
     <string name="app_language">アプリの言語</string>
     <string name="err_crop">翻訳結果の画像を読み込めませんでした。</string>
     <string name="err_too_large">スクリーンショットが大きすぎて翻訳できません。</string>
+    <string name="paste">貼り付け</string>
+    <string name="show_key">キーを表示</string>
+    <string name="hide_key">キーを隠す</string>
 </resources>

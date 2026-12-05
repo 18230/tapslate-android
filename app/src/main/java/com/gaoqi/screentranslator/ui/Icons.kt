@@ -102,4 +102,17 @@ object Icons {
         it.moveTo(12.5f, 20.5f); it.lineTo(16.5f, 10.5f); it.lineTo(20.5f, 20.5f)
         it.moveTo(14f, 17f); it.lineTo(19f, 17f)
     }
+
+    fun eye(c: Context, color: Int, off: Boolean = false): Drawable = Line(color, c.dp(1.7f), false) {
+        it.moveTo(2.5f, 12f); it.cubicTo(5f, 7f, 8.5f, 5f, 12f, 5f); it.cubicTo(15.5f, 5f, 19f, 7f, 21.5f, 12f)
+        it.cubicTo(19f, 17f, 15.5f, 19f, 12f, 19f); it.cubicTo(8.5f, 19f, 5f, 17f, 2.5f, 12f)
+        it.addCircle(12f, 12f, 3.2f, Path.Direction.CW)
+        if (off) { it.moveTo(4f, 4f); it.lineTo(20f, 20f) }
+    }
+
+    fun clipboard(c: Context, color: Int): Drawable = Line(color, c.dp(1.7f), false) {
+        it.addRoundRect(android.graphics.RectF(5f, 5f, 19f, 21f), 2.5f, 2.5f, Path.Direction.CW)
+        it.addRoundRect(android.graphics.RectF(9f, 3f, 15f, 7f), 1.5f, 1.5f, Path.Direction.CW)
+        it.moveTo(9f, 12f); it.lineTo(15f, 12f); it.moveTo(9f, 16f); it.lineTo(13f, 16f)
+    }
 }

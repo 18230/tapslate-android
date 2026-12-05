@@ -94,4 +94,7 @@
     <string name="app_language">لغة التطبيق</string>
     <string name="err_crop">تعذّرت قراءة الصورة المترجمة.</string>
     <string name="err_too_large">لقطة الشاشة كبيرة جدًا للترجمة.</string>
+    <string name="paste">لصق</string>
+    <string name="show_key">إظهار المفتاح</string>
+    <string name="hide_key">إخفاء المفتاح</string>
 </resources>

@@ -94,4 +94,7 @@
     <string name="app_language">ภาษาของแอป</string>
     <string name="err_crop">ไม่สามารถอ่านภาพที่แปลแล้วได้</string>
     <string name="err_too_large">ภาพหน้าจอใหญ่เกินไปที่จะแปล</string>
+    <string name="paste">วาง</string>
+    <string name="show_key">แสดงคีย์</string>
+    <string name="hide_key">ซ่อนคีย์</string>
 </resources>

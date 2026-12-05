@@ -94,4 +94,7 @@
     <string name="app_language">Lingua dell\'app</string>
     <string name="err_crop">Impossibile leggere l\'immagine tradotta.</string>
     <string name="err_too_large">Lo screenshot è troppo grande per essere tradotto.</string>
+    <string name="paste">Incolla</string>
+    <string name="show_key">Mostra chiave</string>
+    <string name="hide_key">Nascondi chiave</string>
 </resources>

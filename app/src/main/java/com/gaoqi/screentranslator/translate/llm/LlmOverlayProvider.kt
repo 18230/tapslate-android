@@ -21,7 +21,7 @@ object LlmOverlayProvider : ImageTranslationProvider, BitmapTranslationProvider 
     override val consoleUrl: String? = null
     override val configFields get() = listOf(
         ConfigField("baseUrl", App.str(R.string.llm_base), App.str(R.string.llm_base_hint), default = BuildConfig.LLM_BASE_URL),
-        ConfigField("apiKey", App.str(R.string.llm_key), App.str(R.string.llm_key_hint), default = BuildConfig.LLM_API_KEY),
+        ConfigField("apiKey", App.str(R.string.llm_key), App.str(R.string.llm_key_hint), secret = true, default = BuildConfig.LLM_API_KEY),
         ConfigField("model", App.str(R.string.llm_model), App.str(R.string.llm_model_hint), default = BuildConfig.LLM_MODEL),
     )
     override val languages = LlmLanguages.all

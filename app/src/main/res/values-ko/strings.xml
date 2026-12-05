@@ -94,4 +94,7 @@
     <string name="app_language">앱 언어</string>
     <string name="err_crop">번역된 이미지를 읽을 수 없습니다.</string>
     <string name="err_too_large">스크린샷이 너무 커서 번역할 수 없습니다.</string>
+    <string name="paste">붙여넣기</string>
+    <string name="show_key">키 표시</string>
+    <string name="hide_key">키 숨기기</string>
 </resources>

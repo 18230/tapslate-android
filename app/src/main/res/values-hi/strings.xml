@@ -94,4 +94,7 @@
     <string name="app_language">ऐप की भाषा</string>
     <string name="err_crop">अनुवादित छवि पढ़ी नहीं जा सकी।</string>
     <string name="err_too_large">स्क्रीनशॉट अनुवाद के लिए बहुत बड़ा है।</string>
+    <string name="paste">चिपकाएँ</string>
+    <string name="show_key">कुंजी दिखाएँ</string>
+    <string name="hide_key">कुंजी छिपाएँ</string>
 </resources>

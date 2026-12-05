@@ -94,4 +94,7 @@
     <string name="app_language">Язык приложения</string>
     <string name="err_crop">Не удалось прочитать переведённое изображение.</string>
     <string name="err_too_large">Снимок экрана слишком большой для перевода.</string>
+    <string name="paste">Вставить</string>
+    <string name="show_key">Показать ключ</string>
+    <string name="hide_key">Скрыть ключ</string>
 </resources>

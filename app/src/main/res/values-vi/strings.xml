@@ -94,4 +94,7 @@
     <string name="app_language">Ngôn ngữ ứng dụng</string>
     <string name="err_crop">Không thể đọc ảnh đã dịch.</string>
     <string name="err_too_large">Ảnh chụp màn hình quá lớn để dịch.</string>
+    <string name="paste">Dán</string>
+    <string name="show_key">Hiện khóa</string>
+    <string name="hide_key">Ẩn khóa</string>
 </resources>

@@ -94,4 +94,7 @@
     <string name="app_language">Idioma de la aplicación</string>
     <string name="err_crop">No se pudo leer la imagen traducida.</string>
     <string name="err_too_large">La captura es demasiado grande para traducirla.</string>
+    <string name="paste">Pegar</string>
+    <string name="show_key">Mostrar clave</string>
+    <string name="hide_key">Ocultar clave</string>
 </resources>

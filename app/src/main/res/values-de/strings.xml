@@ -94,4 +94,7 @@
     <string name="app_language">App-Sprache</string>
     <string name="err_crop">Das übersetzte Bild konnte nicht gelesen werden.</string>
     <string name="err_too_large">Der Screenshot ist zu groß zum Übersetzen.</string>
+    <string name="paste">Einfügen</string>
+    <string name="show_key">Schlüssel anzeigen</string>
+    <string name="hide_key">Schlüssel ausblenden</string>
 </resources>

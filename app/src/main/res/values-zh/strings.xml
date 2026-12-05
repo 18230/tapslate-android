@@ -94,4 +94,7 @@
     <string name="app_language">App 语言</string>
     <string name="err_crop">无法读取翻译结果图片。</string>
     <string name="err_too_large">截图过大，无法翻译。</string>
+    <string name="paste">粘贴</string>
+    <string name="show_key">显示密钥</string>
+    <string name="hide_key">隐藏密钥</string>
 </resources>

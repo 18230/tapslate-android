@@ -237,10 +237,20 @@ class MainActivity : Activity() {
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s; textSize = size; setTextColor(color)
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        if (bold) typeface = Design.BOLD
-        // Break CJK text at phrase boundaries and balance lines, so no single character is left alone.
-        if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
-        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+        if (bold) {
+            typeface = Design.BOLD
+            // Titles: break CJK at phrase boundaries and balance lines, so no single character is left alone.
+            if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
+            breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+        }
+    }
+
+    private fun fieldButton(d: Drawable, desc: String) = ImageView(this).apply {
+        setImageDrawable(d); contentDescription = desc
+        scaleType = ImageView.ScaleType.CENTER_INSIDE; setPadding(dpi(9f), dpi(9f), dpi(9f), dpi(9f))
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Design.LINE), null,
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF000000.toInt()) })
+        isClickable = true; isFocusable = true
     }
 
     private fun icon(d: Drawable) = ImageView(this).apply {
@@ -304,14 +314,40 @@ class MainActivity : Activity() {
                 setText(values[f.key].orEmpty())
                 hint = f.hint; setHintTextColor(Design.TEXT_3); setTextColor(Design.TEXT); textSize = 15f
                 isSingleLine = true
-                background = GradientDrawable().apply { setColor(Design.FIELD); cornerRadius = dp(12f) }
-                setPadding(dpi(14f), 0, dpi(14f), 0)
+                background = null
+                setPadding(dpi(14f), 0, dpi(if (f.secret) 4f else 14f), 0)
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 // Plain text field: system default keyboard, normal copy/paste (no password variation → no secure keyboard).
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 textDirection = View.TEXT_DIRECTION_LTR
             }
-            fieldsBox.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)).apply { bottomMargin = dpi(10f) })
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply { setColor(Design.FIELD); cornerRadius = dp(12f) }
+                addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            if (f.secret) {
+                // Masked like a password, but the input type stays plain text: the system keyboard
+                // (not OPPO's secure one) is used, so long-press paste and the paste button both work.
+                input.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+                val eye = fieldButton(Icons.eye(this, Design.TEXT_2), getString(R.string.show_key))
+                eye.setOnClickListener {
+                    val hidden = input.transformationMethod != null
+                    input.transformationMethod = if (hidden) null else android.text.method.PasswordTransformationMethod.getInstance()
+                    input.setSelection(input.text.length)
+                    eye.setImageDrawable(Icons.eye(this, Design.TEXT_2, off = hidden))
+                    eye.contentDescription = getString(if (hidden) R.string.hide_key else R.string.show_key)
+                }
+                val paste = fieldButton(Icons.clipboard(this, Design.TEXT_2), getString(R.string.paste))
+                paste.setOnClickListener {
+                    val clip = getSystemService(android.content.ClipboardManager::class.java).primaryClip
+                    val s = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+                    if (s.isNotEmpty()) { input.setText(s); input.setSelection(s.length) }
+                }
+                box.addView(paste, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+                box.addView(eye, LinearLayout.LayoutParams(dpi(40f), dpi(40f)).apply { marginEnd = dpi(4f) })
+            }
+            fieldsBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)).apply { bottomMargin = dpi(10f) })
             inputs[f.key] = input
         }
         consoleLink.visibility = if (provider.consoleUrl != null) View.VISIBLE else View.GONE

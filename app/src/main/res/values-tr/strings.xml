@@ -94,4 +94,7 @@
     <string name="app_language">Uygulama dili</string>
     <string name="err_crop">Çevrilen görsel okunamadı.</string>
     <string name="err_too_large">Ekran görüntüsü çevrilemeyecek kadar büyük.</string>
+    <string name="paste">Yapıştır</string>
+    <string name="show_key">Anahtarı göster</string>
+    <string name="hide_key">Anahtarı gizle</string>
 </resources>
