@@ -14,7 +14,7 @@
     <string name="perm_allow">Zulassen</string>
     <string name="section_language">Sprache</string>
     <string name="lang_source">Übersetzen aus</string>
-    <string name="lang_auto">Automatisch erkennen</string>
+    <string name="lang_auto">Automatisch</string>
     <string name="lang_target">Übersetzen in</string>
     <string name="section_howto">So funktioniert\'s</string>
     <string name="step1">Schalte den schwebenden Übersetzer ein. Am Bildschirmrand erscheint eine schwebende Schaltfläche.</string>

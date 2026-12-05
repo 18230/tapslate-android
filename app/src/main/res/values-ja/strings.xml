@@ -8,7 +8,7 @@
     <string name="action_start">オンにする</string>
     <string name="action_stop">オフにする</string>
     <string name="perm_title">権限</string>
-    <string name="perm_overlay">他のアプリの上に重ねて表示</string>
+    <string name="perm_overlay">他のアプリの上に表示</string>
     <string name="perm_notify">通知</string>
     <string name="perm_granted">許可済み</string>
     <string name="perm_allow">許可</string>

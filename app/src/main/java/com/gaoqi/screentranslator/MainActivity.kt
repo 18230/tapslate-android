@@ -266,6 +266,8 @@ class MainActivity : Activity() {
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s; textSize = size; setTextColor(color)
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        // Japanese/Korean: wrap at phrase (word) boundaries so a word is never split mid-way.
+        if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
         if (bold) {
             typeface = Design.BOLD
             // Titles: break CJK at phrase boundaries and balance lines, so no single character is left alone.
@@ -466,6 +468,19 @@ class MainActivity : Activity() {
 
     // ---------------- state & actions ----------------
 
+    /** The status dot sits beside the first line of the title, not in the middle of a two-line title. */
+    private fun alignDotToFirstLine() {
+        if (statusTitle.getTag(R.id.dot_align) == null) {
+            statusTitle.setTag(R.id.dot_align, true)
+            statusTitle.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignDotToFirstLine() }
+        }
+        val l = statusTitle.layout ?: return
+        val d = statusTitle.compoundDrawablesRelative[0] ?: return
+        val size = dpi(9f)
+        val dy = (l.getLineTop(0) + l.getLineBottom(0)) / 2 - l.height / 2 - size / 2
+        if (d.bounds.top != dy) { d.setBounds(0, dy, size, dy + size); statusTitle.invalidate() }
+    }
+
     private fun refreshStatus() {
         val running = CaptureService.isRunning
         statusTitle.text = getString(if (running) R.string.status_on_title else R.string.status_off_title)
@@ -473,6 +488,7 @@ class MainActivity : Activity() {
             shape = GradientDrawable.OVAL; setColor(if (running) Design.SUCCESS else Design.TEXT_3); setSize(dpi(9f), dpi(9f))
         }, null, null, null)
         statusTitle.compoundDrawablePadding = dpi(10f)
+        alignDotToFirstLine()
         statusBody.text = getString(if (running) R.string.status_on_body else R.string.status_off_body)
         if (running) {
             primary.text = getString(R.string.action_stop); primary.setTextColor(Design.DANGER)
