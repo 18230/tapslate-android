@@ -94,4 +94,6 @@
     <string name="theme_light">淺色</string>
     <string name="theme_dark">深色</string>
     <string name="app_language">App 語言</string>
+    <string name="err_crop">無法讀取翻譯結果圖片。</string>
+    <string name="err_too_large">截圖過大，無法翻譯。</string>
 </resources>

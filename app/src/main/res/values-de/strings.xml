@@ -94,4 +94,6 @@
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
     <string name="app_language">App-Sprache</string>
+    <string name="err_crop">Das übersetzte Bild konnte nicht gelesen werden.</string>
+    <string name="err_too_large">Der Screenshot ist zu groß zum Übersetzen.</string>
 </resources>

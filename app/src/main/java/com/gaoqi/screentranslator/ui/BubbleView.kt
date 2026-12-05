@@ -11,7 +11,7 @@ import android.view.ViewConfiguration
 import com.gaoqi.screentranslator.ui.Design.dp
 import kotlin.math.abs
 
-/** Floating launcher: white disc, soft shadow, accent "译" in a rounded frame. Tap = capture, drag = move. */
+/** Floating launcher: disc, soft shadow, accent language-neutral translate icon (文A). Tap = capture, drag = move. */
 @SuppressLint("ViewConstructor")
 class BubbleView(
     context: Context,
@@ -29,6 +29,8 @@ class BubbleView(
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Design.ACCENT; textAlign = Paint.Align.CENTER; textSize = context.dp(15f); typeface = Design.MEDIUM
     }
+    // Same in every language, like the system's own translate symbol.
+    private val icon = Icons.translate(context, Design.ACCENT, stroke = 2f)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f; private var downY = 0f; private var lastX = 0f; private var lastY = 0f
     private var dragging = false
@@ -53,8 +55,9 @@ class BubbleView(
             val a = context.dp(7f)
             c.drawLine(cx - a, cy - a, cx + a, cy + a, cross); c.drawLine(cx + a, cy - a, cx - a, cy + a, cross)
         } else {
-            c.drawRoundRect(RectF(cx - f, cy - f, cx + f, cy + f), context.dp(4.5f), context.dp(4.5f), frame)
-            c.drawText("译", cx, cy - (glyph.descent() + glyph.ascent()) / 2, glyph)
+            val h = context.dp(12f)
+            icon.setBounds((cx - h).toInt(), (cy - h).toInt(), (cx + h).toInt(), (cy + h).toInt())
+            icon.draw(c)
         }
         c.restore()
     }

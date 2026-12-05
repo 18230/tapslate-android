@@ -94,4 +94,6 @@
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="app_language">アプリの言語</string>
+    <string name="err_crop">翻訳結果の画像を読み込めませんでした。</string>
+    <string name="err_too_large">スクリーンショットが大きすぎて翻訳できません。</string>
 </resources>

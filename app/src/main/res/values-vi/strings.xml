@@ -94,4 +94,6 @@
     <string name="theme_light">Sáng</string>
     <string name="theme_dark">Tối</string>
     <string name="app_language">Ngôn ngữ ứng dụng</string>
+    <string name="err_crop">Không thể đọc ảnh đã dịch.</string>
+    <string name="err_too_large">Ảnh chụp màn hình quá lớn để dịch.</string>
 </resources>

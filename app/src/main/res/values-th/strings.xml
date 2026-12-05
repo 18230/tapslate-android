@@ -94,4 +94,6 @@
     <string name="theme_light">สว่าง</string>
     <string name="theme_dark">มืด</string>
     <string name="app_language">ภาษาของแอป</string>
+    <string name="err_crop">ไม่สามารถอ่านภาพที่แปลแล้วได้</string>
+    <string name="err_too_large">ภาพหน้าจอใหญ่เกินไปที่จะแปล</string>
 </resources>

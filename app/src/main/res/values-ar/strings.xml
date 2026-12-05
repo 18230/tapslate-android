@@ -94,4 +94,6 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="app_language">لغة التطبيق</string>
+    <string name="err_crop">تعذّرت قراءة الصورة المترجمة.</string>
+    <string name="err_too_large">لقطة الشاشة كبيرة جدًا للترجمة.</string>
 </resources>

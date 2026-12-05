@@ -94,4 +94,6 @@
     <string name="theme_light">लाइट</string>
     <string name="theme_dark">डार्क</string>
     <string name="app_language">ऐप की भाषा</string>
+    <string name="err_crop">अनुवादित छवि पढ़ी नहीं जा सकी।</string>
+    <string name="err_too_large">स्क्रीनशॉट अनुवाद के लिए बहुत बड़ा है।</string>
 </resources>

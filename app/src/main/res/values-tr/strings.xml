@@ -94,4 +94,6 @@
     <string name="theme_light">Açık</string>
     <string name="theme_dark">Koyu</string>
     <string name="app_language">Uygulama dili</string>
+    <string name="err_crop">Çevrilen görsel okunamadı.</string>
+    <string name="err_too_large">Ekran görüntüsü çevrilemeyecek kadar büyük.</string>
 </resources>

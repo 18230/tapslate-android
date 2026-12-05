@@ -95,7 +95,7 @@ object Icons {
         it.moveTo(12f, 7.5f); it.lineTo(16f, 7.5f); it.moveTo(12f, 12f); it.lineTo(18f, 12f); it.moveTo(12f, 16.5f); it.lineTo(16f, 16.5f)
     }
 
-    fun translate(c: Context, color: Int): Drawable = Line(color, c.dp(1.7f), false) {
+    fun translate(c: Context, color: Int, stroke: Float = 1.7f): Drawable = Line(color, c.dp(stroke), false) {
         it.moveTo(3.5f, 6f); it.lineTo(12.5f, 6f); it.moveTo(8f, 3.5f); it.lineTo(8f, 6f)
         it.moveTo(11f, 6f); it.cubicTo(10f, 10f, 7.5f, 13f, 4f, 15f)
         it.moveTo(5.5f, 9f); it.cubicTo(6.8f, 11.5f, 8.6f, 13.2f, 11f, 14.5f)

@@ -94,4 +94,6 @@
     <string name="theme_light">Claro</string>
     <string name="theme_dark">Oscuro</string>
     <string name="app_language">Idioma de la aplicación</string>
+    <string name="err_crop">No se pudo leer la imagen traducida.</string>
+    <string name="err_too_large">La captura es demasiado grande para traducirla.</string>
 </resources>

@@ -94,4 +94,6 @@
     <string name="theme_light">Terang</string>
     <string name="theme_dark">Gelap</string>
     <string name="app_language">Bahasa aplikasi</string>
+    <string name="err_crop">Tidak dapat membaca gambar terjemahan.</string>
+    <string name="err_too_large">Tangkapan layar terlalu besar untuk diterjemahkan.</string>
 </resources>

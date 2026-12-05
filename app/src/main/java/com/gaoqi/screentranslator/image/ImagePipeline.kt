@@ -23,7 +23,7 @@ class PreparedImage(val bytes: ByteArray, val mime: String, val content: RectF) 
             (content.right * result.width).roundToInt(), (content.bottom * result.height).roundToInt(),
         )
         if (!r.intersect(0, 0, result.width, result.height) || r.width() <= 0 || r.height() <= 0) {
-            throw TranslateException("无法裁剪返回的译图。")
+            throw TranslateException(com.gaoqi.screentranslator.App.str(com.gaoqi.screentranslator.R.string.err_crop))
         }
         if (r.left == 0 && r.top == 0 && r.width() == result.width && r.height() == result.height) return result
         return Bitmap.createBitmap(result, r.left, r.top, r.width(), r.height())
@@ -60,7 +60,7 @@ object ImagePipeline {
             }
             factor *= 0.7f
         }
-        throw TranslateException("截图过大，请缩小选区重试。")
+        throw TranslateException(com.gaoqi.screentranslator.App.str(com.gaoqi.screentranslator.R.string.err_too_large))
     }
 
     private fun encode(bmp: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray? {
