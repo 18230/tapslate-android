@@ -133,7 +133,8 @@ class CaptureService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = settings.bubbleX.takeIf { it >= 0 } ?: (screen.x - size - dpi(4f))
-            y = settings.bubbleY.takeIf { it >= 0 } ?: (screen.y * 0.38f).toInt()
+            // First run: bottom-right corner, above the gesture bar and typical bottom tab bars.
+            y = settings.bubbleY.takeIf { it >= 0 } ?: (screen.y - size - dpi(120f))
             clamp(this, screen)
         }
         val v = BubbleView(this,
