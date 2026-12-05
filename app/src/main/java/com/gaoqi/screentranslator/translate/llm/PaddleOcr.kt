@@ -60,6 +60,7 @@ object PaddleOcr {
     }
     private val workers by lazy { cfg("workers")?.toIntOrNull() ?: 4 }
     private val batchN by lazy { cfg("batch")?.toIntOrNull() ?: 4 }
+    private val trialPool by lazy { java.util.concurrent.Executors.newFixedThreadPool(5) }
     private val pool by lazy { java.util.concurrent.Executors.newFixedThreadPool(workers) }
 
     fun recognize(bmp: Bitmap, cancel: CancelToken): List<Line> {
@@ -74,7 +75,7 @@ object PaddleOcr {
         val long = out.indices.filter { boxes[it].width() >= boxes[it].height() * 3 }
         val bad = out.indices.filter { looksBad(out[it]) }
         val badLong = long.filter { it in bad }
-        var picked = "-"
+        var picked = "-"; var reread = 0; var tSample = 0L
         if (badLong.size >= 3 && badLong.size >= long.size * 0.1f) {
             cancel.throwIfCancelled()
             // Two sample lines (the median and the widest) decide the script. Every script is tried: Korean and
@@ -84,18 +85,24 @@ object PaddleOcr {
             val mainScore = sample.map { quality(out[it].text, out[it].score, boxes[it]) }.average()
             var best: String? = null; var bestScore = mainScore + 0.1
             val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
-            for (s in tryOrder) {
+            // The script models are tried side by side: each trial is a couple of small runs.
+            val trials = tryOrder.map { s -> trialPool.submit<Double> {
                 val r = rec(bmp, sample.map { boxes[it] }, s)
-                val q = r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
-                if (q > bestScore) { best = s; bestScore = q }
-            }
+                r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
+            } }
+            tryOrder.forEachIndexed { k, s -> val q = trials[k].get(); if (q > bestScore) { best = s; bestScore = q } }
+            tSample = SystemClock.elapsedRealtime()
             if (best != null) lastScript = best
             if (best != null) {
                 picked = best
                 // Every line is re-read, not only the ones that look broken: the main model reads Thai or
                 // Devanagari as plausible Latin ("salnswn"), which no symbol check catches. Lines of digits
                 // and punctuation read the same in any model.
-                val cand = out.indices.filter { i -> out[i].text.any { it.isLetter() } || i in bad || shortFor(out[i].text, boxes[i]) }
+                val cand = out.indices.filter { i ->
+                    i in bad || shortFor(out[i].text, boxes[i]) ||
+                        (out[i].text.any { it.isLetter() } && quality(out[i].text, out[i].score, boxes[i]) < 0.95)
+                }
+                reread = cand.size
                 val r = rec(bmp, cand.map { boxes[it] }, best)
                 cand.forEachIndexed { k, i ->
                     val qs = quality(r[k].first, r[k].second, boxes[i]); val qm = quality(out[i].text, out[i].score, boxes[i])
@@ -104,7 +111,7 @@ object PaddleOcr {
             }
         }
         val t3 = SystemClock.elapsedRealtime()
-        lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked]=${t3 - t2}ms boxes=${boxes.size}"
+        lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked]=${t3 - t2}ms(pick ${if (tSample > 0) tSample - t2 else 0}) reread=$reread boxes=${boxes.size}"
         return out
     }
 
