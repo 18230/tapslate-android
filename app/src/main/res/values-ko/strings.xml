@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">화면 번역 AI</string>
-    <string name="app_title">화면 번역</string>
     <string name="tagline">한 번만 탭하면 화면 전체를 제자리에서 번역합니다</string>
     <string name="status_on_title">플로팅 번역기가 켜져 있습니다</string>
     <string name="status_off_title">플로팅 번역기가 꺼져 있습니다</string>

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">स्क्रीन ट्रांसलेटर AI</string>
-    <string name="app_title">स्क्रीन ट्रांसलेटर</string>
     <string name="tagline">एक टैप में पूरी स्क्रीन का जगह पर ही अनुवाद</string>
     <string name="status_on_title">फ़्लोटिंग ट्रांसलेटर चालू है</string>
     <string name="status_off_title">फ़्लोटिंग ट्रांसलेटर बंद है</string>

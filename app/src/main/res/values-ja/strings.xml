@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">スクリーン翻訳 AI</string>
-    <string name="app_title">スクリーン翻訳</string>
     <string name="tagline">タップひとつで画面全体をその場で翻訳</string>
     <string name="status_on_title">フローティング翻訳はオンです</string>
     <string name="status_off_title">フローティング翻訳はオフです</string>

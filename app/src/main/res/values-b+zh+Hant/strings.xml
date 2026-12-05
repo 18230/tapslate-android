@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">螢幕翻譯 AI</string>
-    <string name="app_title">螢幕翻譯</string>
     <string name="tagline">輕觸一下，整螢幕原地翻譯</string>
     <string name="status_on_title">懸浮翻譯已開啟</string>
     <string name="status_off_title">懸浮翻譯已關閉</string>

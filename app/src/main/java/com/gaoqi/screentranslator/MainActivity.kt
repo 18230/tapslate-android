@@ -238,6 +238,9 @@ class MainActivity : Activity() {
         text = s; textSize = size; setTextColor(color)
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         if (bold) typeface = Design.BOLD
+        // Break CJK text at phrase boundaries and balance lines, so no single character is left alone.
+        if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE
+        breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
     }
 
     private fun icon(d: Drawable) = ImageView(this).apply {

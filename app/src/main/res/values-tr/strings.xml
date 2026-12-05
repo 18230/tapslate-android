@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ekran Çevirmeni AI</string>
-    <string name="app_title">Ekran Çevirmeni</string>
     <string name="tagline">Tek dokunuşla tüm ekranı yerinde çevirir</string>
     <string name="status_on_title">Kayan çevirmen açık</string>
     <string name="status_off_title">Kayan çevirmen kapalı</string>

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Penerjemah Layar</string>
     <string name="tagline">Sekali ketuk, seluruh layar diterjemahkan langsung di tempat</string>
     <string name="status_on_title">Penerjemah mengambang aktif</string>
     <string name="status_off_title">Penerjemah mengambang nonaktif</string>

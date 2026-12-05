@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">مترجم الشاشة AI</string>
-    <string name="app_title">مترجم الشاشة</string>
     <string name="tagline">نقرة واحدة تترجم الشاشة كاملة في مكانها</string>
     <string name="status_on_title">المترجم العائم مفعّل</string>
     <string name="status_off_title">المترجم العائم متوقف</string>

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Traducteur d\'écran</string>
     <string name="tagline">Un appui traduit tout l\'écran, directement sur place</string>
     <string name="status_on_title">Le traducteur flottant est activé</string>
     <string name="status_off_title">Le traducteur flottant est désactivé</string>

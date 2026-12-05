@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Dịch màn hình</string>
     <string name="tagline">Một chạm dịch toàn màn hình ngay tại chỗ</string>
     <string name="status_on_title">Trình dịch nổi đang bật</string>
     <string name="status_off_title">Trình dịch nổi đang tắt</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Screen Translator</string>
+    <string name="app_name" translatable="false">Tapslate</string>
+    <string name="app_title" translatable="false">Tapslate</string>
     <string name="tagline">One tap translates the whole screen, right in place</string>
     <string name="status_on_title">Floating translator is on</string>
     <string name="status_off_title">Floating translator is off</string>
@@ -94,6 +94,6 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="app_language">App language</string>
-    <string name="err_crop">Couldn't read the translated image.</string>
+    <string name="err_crop">Couldn\'t read the translated image.</string>
     <string name="err_too_large">The screenshot is too large to translate.</string>
 </resources>

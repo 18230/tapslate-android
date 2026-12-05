@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Tradutor de Tela</string>
     <string name="tagline">Um toque traduz a tela inteira, no próprio lugar</string>
     <string name="status_on_title">O tradutor flutuante está ativado</string>
     <string name="status_off_title">O tradutor flutuante está desativado</string>

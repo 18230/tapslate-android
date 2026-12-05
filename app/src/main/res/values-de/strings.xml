@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">Screen Translator</string>
     <string name="tagline">Ein Tippen übersetzt den ganzen Bildschirm direkt an Ort und Stelle</string>
     <string name="status_on_title">Schwebender Übersetzer ist an</string>
     <string name="status_off_title">Schwebender Übersetzer ist aus</string>

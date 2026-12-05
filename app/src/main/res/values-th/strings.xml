@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Screen Translator AI</string>
-    <string name="app_title">แปลหน้าจอ</string>
     <string name="tagline">แตะครั้งเดียว แปลทั้งหน้าจอทันทีในตำแหน่งเดิม</string>
     <string name="status_on_title">เปิดตัวแปลลอยอยู่</string>
     <string name="status_off_title">ปิดตัวแปลลอยอยู่</string>

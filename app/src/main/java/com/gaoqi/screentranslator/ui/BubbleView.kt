@@ -11,7 +11,7 @@ import android.view.ViewConfiguration
 import com.gaoqi.screentranslator.ui.Design.dp
 import kotlin.math.abs
 
-/** Floating launcher: disc, soft shadow, accent language-neutral translate icon (文A). Tap = capture, drag = move. */
+/** Floating launcher: disc, soft shadow, the Tapslate "T" mark with its tap dot. Tap = capture, drag = move. */
 @SuppressLint("ViewConstructor")
 class BubbleView(
     context: Context,
@@ -29,8 +29,12 @@ class BubbleView(
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Design.ACCENT; textAlign = Paint.Align.CENTER; textSize = context.dp(15f); typeface = Design.MEDIUM
     }
-    // Same in every language, like the system's own translate symbol.
-    private val icon = Icons.translate(context, Design.ACCENT, stroke = 2f)
+    private val mark = android.graphics.Path().apply {
+        addRoundRect(RectF(33f, 33f, 75f, 44f), 5.5f, 5.5f, android.graphics.Path.Direction.CW)
+        addRoundRect(RectF(48.5f, 33f, 59.5f, 76f), 5.5f, 5.5f, android.graphics.Path.Direction.CW)
+    }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Design.ACCENT }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2BC4F0.toInt() }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f; private var downY = 0f; private var lastX = 0f; private var lastY = 0f
     private var dragging = false
@@ -55,9 +59,11 @@ class BubbleView(
             val a = context.dp(7f)
             c.drawLine(cx - a, cy - a, cx + a, cy + a, cross); c.drawLine(cx + a, cy - a, cx - a, cy + a, cross)
         } else {
-            val h = context.dp(12f)
-            icon.setBounds((cx - h).toInt(), (cy - h).toInt(), (cx + h).toInt(), (cy + h).toInt())
-            icon.draw(c)
+            // Brand mark (same as the app icon): T with a tap dot, scaled from the 108-unit icon grid.
+            val u = context.dp(26f) / 54f
+            c.save(); c.translate(cx - 54f * u, cy - 54f * u); c.scale(u, u)
+            c.drawPath(mark, markPaint); c.drawCircle(73.5f, 71f, 6f, dotPaint)
+            c.restore()
         }
         c.restore()
     }
