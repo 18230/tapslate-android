@@ -62,7 +62,9 @@ object OverlayRenderer {
         val fgs = paras.map { foreground(src, it, background(src, RectF(it.box)).first) }
         val inkColors = fgs.map { it.first }
         // Read by the model (Thai, Cyrillic…): weight is judged against the screen's own typical text.
-        inkMedian = if (paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
+        // Dense scripts (CJK, Thai, Cyrillic) look "heavy" even at regular weight, so the absolute density alone
+        // marks whole lists bold: weight is always judged against the screen's own typical text when there is enough of it.
+        inkMedian = if (paras.size >= 4 || paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
         val norm = harmonizedLineHeights(metrics.map { it.first }, paras, inkColors)
         fun planOf(i: Int, cap: Float): Plan? {
             val t = translations.getOrNull(i)?.trim().orEmpty()

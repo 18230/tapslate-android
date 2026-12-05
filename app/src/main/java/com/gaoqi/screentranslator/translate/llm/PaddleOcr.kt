@@ -1,0 +1,233 @@
+package com.gaoqi.screentranslator.translate.llm
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.SystemClock
+import com.gaoqi.screentranslator.App
+import com.gaoqi.screentranslator.translate.CancelToken
+import java.nio.FloatBuffer
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * On-device PaddleOCR (PP-OCRv6 small detection + recognition, Apache-2.0) through ONNX Runtime.
+ * Chinese, Japanese, English and the Latin-script languages are read by the main recogniser; lines it cannot
+ * read (Korean, Cyrillic, Thai, Arabic, Devanagari) are read again by that script's PP-OCRv5 recogniser.
+ * Models live in assets/ocr; nothing leaves the phone.
+ */
+object PaddleOcr {
+    class Line(val text: String, val box: Rect, val score: Float, val script: String)
+
+    private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
+    private val sessions = HashMap<String, OrtSession>()
+    private val dicts = HashMap<String, Array<String>>()
+    val SCRIPTS = listOf("korean", "eslav", "th", "arabic", "devanagari")
+    var lastTiming = ""
+    /** Test-only overrides from files/ocr_cfg (key=value lines); absent in normal use. */
+    private val cfgMap: Map<String, String> by lazy {
+        runCatching { java.io.File(App.ctx.filesDir, "ocr_cfg").readLines().mapNotNull { l -> l.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap() }.getOrDefault(emptyMap())
+    }
+    private fun cfg(k: String) = cfgMap[k]
+    private val mainName get() = cfg("rec") ?: "main"
+    @Volatile private var lastScript: String? = null
+
+    fun available(): Boolean = runCatching { App.ctx.assets.open("ocr/det.onnx").close(); true }.getOrDefault(false)
+
+    @Synchronized private fun session(name: String): OrtSession = sessions.getOrPut(name) {
+        val bytes = App.ctx.assets.open("ocr/$name.onnx").use { it.readBytes() }
+        val opts = OrtSession.SessionOptions().apply {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setIntraOpNumThreads(cfg("threads")?.toIntOrNull() ?: 2) // XNNPACK crashed in ORT 1.20 on this model (SIGSEGV)
+        }
+        env.createSession(bytes, opts)
+    }
+
+    @Synchronized private fun dict(name: String): Array<String> = dicts.getOrPut(name) {
+        val chars = App.ctx.assets.open("ocr/${name.removeSuffix("q")}.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }.split("\n")
+        (listOf("") + chars + listOf(" ")).toTypedArray()
+    }
+
+    /** Loads the detector and main recogniser ahead of the first scan. */
+    fun warm() {
+        runCatching { session("det"); session("rec_$mainName"); dict("rec_$mainName") }
+        // Script recognisers load in the background too, so the first Russian or Thai page doesn't pay for it.
+        SCRIPTS.forEach { s -> runCatching { session("rec_$s"); dict("rec_$s") } }
+    }
+    private val workers by lazy { cfg("workers")?.toIntOrNull() ?: 4 }
+    private val batchN by lazy { cfg("batch")?.toIntOrNull() ?: 4 }
+    private val pool by lazy { java.util.concurrent.Executors.newFixedThreadPool(workers) }
+
+    fun recognize(bmp: Bitmap, cancel: CancelToken): List<Line> {
+        val t0 = SystemClock.elapsedRealtime()
+        val boxes = detect(bmp)
+        cancel.throwIfCancelled()
+        val t1 = SystemClock.elapsedRealtime()
+        val main = rec(bmp, boxes, mainName)
+        val t2 = SystemClock.elapsedRealtime()
+        val out = boxes.indices.map { Line(main[it].first, boxes[it], main[it].second, "main") }.toMutableList()
+        // Lines the main model could not read come back blank, as stray symbols, or with a low score.
+        val long = out.indices.filter { boxes[it].width() >= boxes[it].height() * 3 }
+        val bad = out.indices.filter { looksBad(out[it]) }
+        val badLong = long.filter { it in bad }
+        var picked = "-"
+        if (badLong.size >= 3 && badLong.size >= long.size * 0.25f) {
+            cancel.throwIfCancelled()
+            // One mid-length sample line decides the script; the last script seen is tried first and
+            // accepted at once when it reads the sample cleanly (pages from one app keep their script).
+            val sample = listOf(badLong.sortedBy { boxes[it].width() }[badLong.size / 2])
+            val mainScore = sample.map { quality(out[it].text, out[it].score) }.average()
+            var best: String? = null; var bestScore = mainScore + 0.1
+            val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
+            for (s in tryOrder) {
+                val r = rec(bmp, sample.map { boxes[it] }, s)
+                val q = r.map { quality(it.first, it.second) }.average()
+                if (q > bestScore) { best = s; bestScore = q }
+                if (s == lastScript && q >= 0.85) break
+            }
+            if (best != null) lastScript = best
+            if (best != null) {
+                picked = best
+                val r = rec(bmp, bad.map { boxes[it] }, best)
+                bad.forEachIndexed { k, i ->
+                    if (quality(r[k].first, r[k].second) > quality(out[i].text, out[i].score)) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
+                }
+            }
+        }
+        val t3 = SystemClock.elapsedRealtime()
+        lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked]=${t3 - t2}ms boxes=${boxes.size}"
+        return out
+    }
+
+    private fun looksBad(l: Line): Boolean {
+        val t = l.text.trim()
+        if (t.isEmpty()) return l.box.width() > l.box.height() * 2
+        val letters = t.count { it.isLetterOrDigit() }
+        return l.score < 0.6f || letters < t.length * 0.5f || (l.text.count { it == ' ' } > t.length / 3 && t.length > 4)
+    }
+
+    /** How well a reading looks: its score, discounted for blanks and stray symbols. */
+    private fun quality(text: String, score: Float): Double {
+        val t = text.trim(); if (t.isEmpty()) return 0.0
+        val good = t.count { it.isLetterOrDigit() }.toDouble() / t.length
+        return score * good
+    }
+
+    // ---- detection (DB) ----
+
+    private fun detect(bmp: Bitmap): List<Rect> {
+        val W = bmp.width; val H = bmp.height
+        val s = min(1f, 1280f / max(W, H))
+        val w = max(32, (W * s / 32f).roundToInt() * 32); val h = max(32, (H * s / 32f).roundToInt() * 32)
+        val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+        val px = IntArray(w * h); small.getPixels(px, 0, w, 0, 0, w, h)
+        if (small !== bmp) small.recycle()
+        val plane = w * h
+        val buf = FloatBuffer.allocate(3 * plane)
+        val arr = buf.array()
+        for (i in 0 until plane) {
+            val p = px[i]
+            arr[i] = (((p and 0xFF) / 255f) - 0.485f) / 0.229f                    // B
+            arr[plane + i] = ((((p shr 8) and 0xFF) / 255f) - 0.456f) / 0.224f     // G
+            arr[2 * plane + i] = ((((p shr 16) and 0xFF) / 255f) - 0.406f) / 0.225f // R
+        }
+        val prob: FloatArray
+        OnnxTensor.createTensor(env, buf, longArrayOf(1, 3, h.toLong(), w.toLong())).use { x ->
+            session("det").run(mapOf("x" to x)).use { r ->
+                val t = r[0] as OnnxTensor
+                val fb = t.floatBuffer; prob = FloatArray(fb.remaining()); fb.get(prob)
+            }
+        }
+        // Connected regions above the threshold, each kept as its axis-aligned box grown back by the unclip distance.
+        val label = IntArray(plane)
+        val stack = IntArray(plane)
+        val out = ArrayList<Rect>()
+        var id = 0
+        for (start in 0 until plane) {
+            if (label[start] != 0 || prob[start] <= 0.2f) continue
+            id++
+            var sp = 0; stack[sp++] = start; label[start] = id
+            var x0 = w; var x1 = -1; var y0 = h; var y1 = -1; var area = 0; var sum = 0.0
+            while (sp > 0) {
+                val p = stack[--sp]; val x = p % w; val y = p / w
+                area++; sum += prob[p]
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+                if (x > 0) { val q = p - 1; if (label[q] == 0 && prob[q] > 0.2f) { label[q] = id; stack[sp++] = q } }
+                if (x < w - 1) { val q = p + 1; if (label[q] == 0 && prob[q] > 0.2f) { label[q] = id; stack[sp++] = q } }
+                if (y > 0) { val q = p - w; if (label[q] == 0 && prob[q] > 0.2f) { label[q] = id; stack[sp++] = q } }
+                if (y < h - 1) { val q = p + w; if (label[q] == 0 && prob[q] > 0.2f) { label[q] = id; stack[sp++] = q } }
+            }
+            val bw = x1 - x0 + 1; val bh = y1 - y0 + 1
+            if (min(bw, bh) < 3) continue
+            if (sum / area < 0.45) continue
+            val d = area * 1.4f / (2f * (bw + bh))
+            val sx = W.toFloat() / w; val sy = H.toFloat() / h
+            val r = Rect(((x0 - d) * sx).toInt().coerceAtLeast(0), ((y0 - d) * sy).toInt().coerceAtLeast(0),
+                ((x1 + 1 + d) * sx).toInt().coerceAtMost(W), ((y1 + 1 + d) * sy).toInt().coerceAtMost(H))
+            if (r.width() > 1 && r.height() > 1) out += r
+        }
+        out.sortWith(compareBy({ it.top / 10 }, { it.left }))
+        return out
+    }
+
+    // ---- recognition (CTC) ----
+
+    private fun rec(bmp: Bitmap, boxes: List<Rect>, model: String): List<Pair<String, Float>> {
+        if (boxes.isEmpty()) return emptyList()
+        val name = "rec_$model"
+        val sess = session(name); val chars = dict(name)
+        val crops = boxes.map { b ->
+            val cw = b.width().coerceAtLeast(1); val ch = b.height().coerceAtLeast(1)
+            val nw = ceil(48.0 * cw / ch).toInt().coerceIn(1, 3200)
+            val c = Bitmap.createBitmap(bmp, b.left, b.top, cw, ch)
+            val s = Bitmap.createScaledBitmap(c, nw, 48, true)
+            if (c !== s && c !== bmp) c.recycle()
+            s
+        }
+        val order = crops.indices.sortedBy { crops[it].width }
+        val res = arrayOfNulls<Pair<String, Float>>(crops.size)
+        // Batches of similar width run side by side on a small pool; each session.run uses a couple of threads.
+        val batches = order.chunked(batchN)
+        val futures = batches.map { idx -> pool.submit {
+            val mw = idx.maxOf { crops[it].width }
+            val plane = 48 * mw
+            val buf = FloatBuffer.allocate(idx.size * 3 * plane); val arr = buf.array()
+            idx.forEachIndexed { j, i ->
+                val c = crops[i]; val cw = c.width
+                val px = IntArray(cw * 48); c.getPixels(px, 0, cw, 0, 0, cw, 48)
+                val base = j * 3 * plane
+                for (y in 0 until 48) for (x in 0 until cw) {
+                    val p = px[y * cw + x]; val o = y * mw + x
+                    arr[base + o] = (p and 0xFF) / 127.5f - 1f
+                    arr[base + plane + o] = ((p shr 8) and 0xFF) / 127.5f - 1f
+                    arr[base + 2 * plane + o] = ((p shr 16) and 0xFF) / 127.5f - 1f
+                }
+            }
+            OnnxTensor.createTensor(env, buf, longArrayOf(idx.size.toLong(), 3, 48, mw.toLong())).use { x ->
+                sess.run(mapOf("x" to x)).use { r ->
+                    val t = r[0] as OnnxTensor
+                    val shape = t.info.shape; val T = shape[1].toInt(); val C = shape[2].toInt()
+                    val fb0 = t.floatBuffer; val fb = FloatArray(fb0.remaining()); fb0.get(fb)
+                    idx.forEachIndexed { j, i ->
+                        val sb = StringBuilder(); var sc = 0.0; var n = 0; var prev = -1
+                        for (tt in 0 until T) {
+                            val off = (j * T + tt) * C
+                            var bi = 0; var bv = -1f
+                            for (c in 0 until C) { val v = fb[off + c]; if (v > bv) { bv = v; bi = c } }
+                            if (bi != 0 && bi != prev && bi < chars.size) { sb.append(chars[bi]); sc += bv; n++ }
+                            prev = bi
+                        }
+                        res[i] = sb.toString() to (if (n > 0) (sc / n).toFloat() else 0f)
+                    }
+                }
+            }
+        } }
+        futures.forEach { it.get() }
+        crops.forEach { it.recycle() }
+        return res.map { it ?: ("" to 0f) }
+    }
+}

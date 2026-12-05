@@ -48,6 +48,7 @@ object OcrEngine {
 
     fun recognize(bmp: Bitmap, cancel: CancelToken): OcrResult {
         cancel.throwIfCancelled()
+        if (PaddleOcr.available()) return paddle(bmp, cancel)
         val image = InputImage.fromBitmap(bmp, 0)
         val first = run({ TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }, image)
             ?: throw TranslateException(App.str(R.string.err_ocr))
@@ -173,6 +174,30 @@ object OcrEngine {
         }
         return OcrResult(base, false)
     }
+
+    /** PaddleOCR path: one line per detected box, icons and list markers trimmed the same way as before. */
+    private fun paddle(bmp: Bitmap, cancel: CancelToken): OcrResult {
+        debug.setLength(0)
+        val lines = PaddleOcr.recognize(bmp, cancel)
+        debug.append(PaddleOcr.lastTiming).append('\n')
+        val out = ArrayList<OcrLine>()
+        lines.forEachIndexed { i, l ->
+            var t = l.text.trim(); var box = Rect(l.box)
+            if (t.isEmpty()) return@forEachIndexed
+            // A list marker ("2.▲", "•") stays on screen untouched; only the item text is translated.
+            PADDLE_MARK.find(t)?.let { m ->
+                val rest = t.substring(m.value.length).trim()
+                if (rest.any { it.isLetter() }) markerEnd(bmp, box, m.value.trimEnd().length.toFloat() / t.length)?.let { x -> box = Rect(x, box.top, box.right, box.bottom); t = rest }
+            }
+            t = stripMarks(t)
+            if (!t.any { it.isLetter() }) return@forEachIndexed
+            IconTrim.trim(bmp, t, box)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, i, l.score, IconTrim.inkColor(bmp, b2)) }
+        }
+        return OcrResult(out, false)
+    }
+
+    private val PADDLE_MARK = Regex("^(\\d{1,3}[.)]\\s*[\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])\\s*(?=\\p{L})")
+
     private fun await(task: Task<Text>): Text? =
         runCatching { Tasks.await(task, 20, TimeUnit.SECONDS) }.getOrNull()
 

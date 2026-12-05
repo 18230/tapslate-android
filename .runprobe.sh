@@ -7,7 +7,7 @@ adb shell svc power stayon usb; adb shell input keyevent WAKEUP; adb logcat -c
 adb shell am instrument -w -e class com.gaoqi.screentranslator.RenderProbeTest $PK.test/androidx.test.runner.AndroidJUnitRunner > /tmp/instr.log 2>&1 &
 IP=$!
 sleep 3
-while kill -0 $IP 2>/dev/null; do P=$(adb shell pidof $PK | tr -d "\r"); [ -n "$P" ] && adb shell run-as $PK kill -3 $P 2>/dev/null; sleep 1; done
+while kill -0 $IP 2>/dev/null; do P=$(adb shell pidof $PK | tr -d "\r"); [ -n "$P" ] && adb shell run-as $PK kill -3 $P 2>/dev/null; sleep 3; done
 adb logcat -d -s PROBE | grep ms > /tmp/probe_times.log; adb logcat -d -s LLMT > /tmp/llmt.log
 rm -rf /tmp/po; mkdir -p /tmp/po
 for n in $(adb shell run-as $PK ls files/probe | tr -d "\r" | grep -E "^(out_|log_)"); do adb exec-out run-as $PK cat files/probe/$n > /tmp/po/$n; case $n in *.png) sips -Z 1100 -s format jpeg -s formatOptions 70 /tmp/po/$n --out /tmp/po/${n%.png}.jpg >/dev/null 2>&1; rm /tmp/po/$n;; esac; done

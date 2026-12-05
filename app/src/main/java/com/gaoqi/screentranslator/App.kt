@@ -19,6 +19,7 @@ class App : Application() {
         super.onCreate()
         ctx = this
         Design.update(this)
+        Thread { com.gaoqi.screentranslator.translate.llm.PaddleOcr.warm() }.start()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

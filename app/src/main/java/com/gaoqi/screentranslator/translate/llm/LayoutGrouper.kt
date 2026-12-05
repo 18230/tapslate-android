@@ -98,9 +98,12 @@ object LayoutGrouper {
         // line that sits tight under a long, left-aligned paragraph line.
         val tight = l.box.top - prev.box.bottom < 0.6f * h && abs(l.box.left - prev.box.left) < 0.5f * h && prev.box.width() > 10f * h
         if (ratio < 0.84f || (ratio > 1.2f && !(tight && ratio < 1.45f))) return false
-        if (prev.ink != 0 && l.ink != 0 && inkDist(prev.ink, l.ink) > 90 && (ratio < 0.94f || ratio > 1.06f)) return false
         val first = l.text.firstOrNull() ?: return false
         val lower = first.isLowerCase()
+        // A sentence that runs on into a link-coloured word ("…an equivalent / target-language text") is still one
+        // paragraph: a lowercase start right under a long line, on the same left edge, overrides the colour step.
+        val runOn = lower && abs(l.box.left - prev.box.left) < 0.5f * h && l.box.top - prev.box.bottom < 1.0f * h && prev.box.width() > 8f * h
+        if (!runOn && prev.ink != 0 && l.ink != 0 && inkDist(prev.ink, l.ink) > 90 && (ratio < 0.94f || ratio > 1.06f)) return false
         val gap = l.box.top - prev.box.bottom
         if (gap > (if (lower) 1.4f else 1.1f) * h || gap < -0.3f * h) return false
         val pb = p.box
