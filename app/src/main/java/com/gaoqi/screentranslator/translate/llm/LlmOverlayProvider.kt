@@ -32,6 +32,15 @@ object LlmOverlayProvider : ImageTranslationProvider {
         // Script the on-device OCR cannot read (Cyrillic, Thai, Greek, Hebrew…): let the model read the screenshot.
         val garbled = ocr.garbled
         val vision = if (garbled) LlmClient.vision(src, paras.map { it.box }) else null
+        // Room for each single-line UI item: its own width plus modest growth, in characters of the target script.
+        val cjkTarget = targetCode.startsWith("zh") || targetCode.startsWith("ja") || targetCode.startsWith("ko")
+        LlmClient.nextLimits = paras.map { p ->
+            if (p.lines.size != 1 || p.text.length > 80) 0 else {
+                val lh = p.lines[0].box.height().coerceAtLeast(8)
+                val room = minOf(p.box.width() * 1.4f, src.width * 0.96f - p.box.left)
+                (room / (lh * if (cjkTarget) 0.95f else 0.5f)).toInt().coerceAtLeast(2)
+            }
+        }
         val raw0 = LlmClient.translate(paras.map { it.text }, targetCode, config, cancel, vision)
         // Chevrons, dots and arrows the model copied from the strip are UI chrome, not text: drop them.
         val chrome = Regex("^[\\s>›»•●·→<‹«]+|[\\s>›»•●·→<‹«]+$")

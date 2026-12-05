@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import com.gaoqi.screentranslator.translate.CancelToken
 import com.gaoqi.screentranslator.translate.TranslateException
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -50,7 +51,7 @@ object OcrEngine {
             val iconHead = ICON_HEAD.find(t)
             if (iconHead != null) t = t.substring(iconHead.value.length)
             if (!t.any { it.isLetter() }) return@forEachIndexed
-            IconTrim.trim(bmp, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, i, l.score, IconTrim.inkColor(bmp, b2)) }
+            IconTrim.trim(bmp, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, lineBox(bmp, t3, b2), i, l.score, IconTrim.inkColor(bmp, b2)) }
         }
         return OcrResult(out, false)
     }
@@ -161,6 +162,46 @@ object OcrEngine {
     }
 
     /** Most common colour on the rows just above and below a box (an icon poking out of it doesn't win). */
+    private val measure = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 100f }
+
+    /**
+     * The detector's boxes carry a margin above and below the text (its unclip step), so their height overstates the
+     * font size. Measure the ink rows inside the box instead and convert them to the line height the renderer expects:
+     * the ink of this very text at a known size tells the font size, whatever mix of ascenders and descenders it has.
+     */
+    private fun lineBox(bmp: Bitmap, text: String, box: Rect): Rect {
+        if (box.height() < 8 || box.width() < box.height()) return box
+        // Scripts whose marks stack above and below (Thai, Devanagari, Arabic, Hebrew, Bengali) are sized by their
+        // core band in the renderer; their detector box is the better input there.
+        if (text.any { it in '\u0590'..'\u06FF' || it in '\u0900'..'\u09FF' || it in '\u0E00'..'\u0E7F' }) return box
+        val bg = bgAround(bmp, box)
+        val l = box.left.coerceIn(0, bmp.width - 1); val r = (box.right - 1).coerceIn(l, bmp.width - 1)
+        val t = box.top.coerceIn(0, bmp.height - 1); val b = (box.bottom - 1).coerceIn(t, bmp.height - 1)
+        val step = max(1, (r - l) / 300)
+        fun inkRow(y: Int): Boolean { var n = 0; var x = l; while (x <= r) { val c = bmp.getPixel(x, y); if (abs(android.graphics.Color.red(c) - android.graphics.Color.red(bg)) + abs(android.graphics.Color.green(c) - android.graphics.Color.green(bg)) + abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(bg)) > 90) { if (++n >= 2) return true }; x += step }; return false }
+        // Rows of ink, grouped into runs (letters' dots and tone marks join across small gaps); the longest run is
+        // this line — a neighbour's descender or digit poking into the margin stays out.
+        val rows = BooleanArray(b - t + 1) { inkRow(t + it) }
+        val join = max(2, (box.height() * 0.12f).toInt())
+        var bestA = -1; var bestB = -1; var a = -1; var last = -1
+        for (k in rows.indices) if (rows[k]) {
+            if (a < 0 || k - last - 1 > join) a = k
+            last = k
+            if (last - a > bestB - bestA) { bestA = a; bestB = last }
+        }
+        if (bestA < 0) return box
+        val top = t + bestA; val bot = t + bestB
+        val ink = bot - top + 1
+        if (ink < 4 || ink > box.height() * 0.98f) return box
+        val tb = Rect(); measure.getTextBounds(text, 0, text.length, tb)
+        val ref = OverlayRenderer.refGlyphOf(text); val rb = Rect(); measure.getTextBounds(ref, 0, ref.length, rb)
+        if (tb.height() <= 0 || rb.height() <= 0) return box
+        // Line height the renderer reads: the reference glyph's height at the font size this ink implies.
+        val lh = (ink * rb.height().toFloat() / tb.height()).coerceIn(ink * 0.6f, box.height().toFloat())
+        val cy = (top + bot + 1) / 2f - (tb.exactCenterY() - rb.exactCenterY()) * ink / tb.height()
+        return Rect(box.left, (cy - lh / 2).toInt(), box.right, (cy + lh / 2).toInt())
+    }
+
     private fun bgAround(bmp: Bitmap, b: Rect): Int {
         val c = HashMap<Int, Int>()
         for (y in intArrayOf(b.top - 3, b.bottom + 2)) { val yy = y.coerceIn(0, bmp.height - 1)

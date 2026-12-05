@@ -179,10 +179,12 @@ object OverlayRenderer {
         val singles = paras.indices.filter { paras[it].lines.size == 1 }
         for (i in singles) {
             // Same column (an icon trimmed off one row can shift its left edge a little), same ink colour.
-            val col = singles.filter { j -> abs(paras[j].box.left - paras[i].box.left) <= max(6f, lhIn[i] * 1.4f) && lhIn[j] in lhIn[i] / 1.5f..lhIn[i] * 1.5f && dist(ink[i], ink[j]) < 60 }
+            // Line heights come from each line's own ink measured against its own text, so rows of one style agree
+            // within a few percent; a title and its meta line (often 1.3x apart) must stay apart.
+            val col = singles.filter { j -> abs(paras[j].box.left - paras[i].box.left) <= max(6f, lhIn[i] * 1.4f) && lhIn[j] in lhIn[i] / 1.18f..lhIn[i] * 1.18f && dist(ink[i], ink[j]) < 60 }
             if (col.size < 3) continue
             val med = col.map { lhIn[it] }.sorted()[col.size / 2]
-            if (lhIn[i] in med / 1.45f..med * 1.45f) lh[i] = med
+            if (lhIn[i] in med / 1.15f..med * 1.15f) lh[i] = med
         }
         val order = lh.indices.sortedBy { lh[it] }
         val out = FloatArray(lh.size)
@@ -330,6 +332,8 @@ object OverlayRenderer {
     }
 
     /** A glyph whose height matches what OCR measures as a line in that script. */
+    fun refGlyphOf(t: String): String = refGlyph(t)
+
     private fun refGlyph(t: String): String = when {
         t.any { it in '\uAC00'..'\uD7AF' } -> "한"
         t.any { isCjk(it) } -> "国"
