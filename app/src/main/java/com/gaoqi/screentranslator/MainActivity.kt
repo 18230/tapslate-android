@@ -258,8 +258,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
         root.addView(text(getString(R.string.version, packageManager.getPackageInfo(packageName, 0).versionName ?: ""), 12f, Design.TEXT_3).apply {
-            gravity = Gravity.CENTER; setPadding(0, dpi(18f), 0, 0)
-        })
+            gravity = Gravity.CENTER_HORIZONTAL; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dpi(18f), 0, 0)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return frame
     }
 
