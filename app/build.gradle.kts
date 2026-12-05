@@ -22,8 +22,8 @@ android {
         applicationId = "com.gaoqi.screentranslator.ai"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         // Release builds carry no LLM endpoint or key: the user enters them in the app's settings.

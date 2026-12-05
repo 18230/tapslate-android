@@ -56,9 +56,11 @@ object OcrEngine {
         }
         // Arabic, Thai and Devanagari: the on-device recognisers drop digits and Latin runs or misread marks,
         // so such screens go to the vision model, which reads each box from the image itself.
+        // Any one real line in these scripts sends the whole screen there: no ratio to tune, and the vision model
+        // reads the rest of the screen (Chinese, Latin, numbers) just as well.
         val texts = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
-        val vis = texts.count { t -> t.count { c -> VISION_SCRIPT.containsMatchIn(c.toString()) } * 2 >= t.count { it.isLetter() }.coerceAtLeast(1) }
-        val garbled = vis >= 2 && vis * 10 >= texts.size * 3
+        val vis = texts.count { t -> t.count { c -> VISION_SCRIPT.containsMatchIn(c.toString()) } >= 3 }
+        val garbled = vis >= 1
         if (garbled) debug.append("vision-script lines ").append(vis).append('/').append(texts.size).append('\n')
         return OcrResult(out, garbled)
     }
