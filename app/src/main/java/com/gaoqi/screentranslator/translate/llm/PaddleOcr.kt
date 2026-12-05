@@ -34,6 +34,7 @@ object PaddleOcr {
     }
     private fun cfg(k: String) = cfgMap[k]
     private val mainName get() = cfg("rec") ?: "main"
+    @Volatile private var trialLog = ""
     @Volatile private var lastScript: String? = null
 
     fun available(): Boolean = runCatching { App.ctx.assets.open("ocr/det.onnx").close(); true }.getOrDefault(false)
@@ -68,51 +69,102 @@ object PaddleOcr {
         val boxes = detect(bmp)
         cancel.throwIfCancelled()
         val t1 = SystemClock.elapsedRealtime()
-        val main = rec(bmp, boxes, mainName)
-        val t2 = SystemClock.elapsedRealtime()
-        val out = boxes.indices.map { Line(main[it].first, boxes[it], main[it].second, "main") }.toMutableList()
-        // Lines the main model could not read come back blank, as stray symbols, or with a low score.
-        val long = out.indices.filter { boxes[it].width() >= boxes[it].height() * 3 }
-        val bad = out.indices.filter { looksBad(out[it]) }
-        val badLong = long.filter { it in bad }
-        var picked = "-"; var reread = 0; var tSample = 0L
-        if (badLong.size >= 3 && badLong.size >= long.size * 0.1f) {
-            cancel.throwIfCancelled()
-            // Two sample lines (the median and the widest) decide the script. Every script is tried: Korean and
-            // Thai models read Cyrillic almost as confidently as the Cyrillic model does.
-            val byW = badLong.sortedBy { boxes[it].width() }
-            val sample = listOf(byW[byW.size / 2], byW.last()).distinct()
-            val mainScore = sample.map { quality(out[it].text, out[it].score, boxes[it]) }.average()
-            var best: String? = null; var bestScore = mainScore + 0.1
-            val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
-            // The script models are tried side by side: each trial is a couple of small runs.
-            val trials = tryOrder.map { s -> trialPool.submit<Double> {
-                val r = rec(bmp, sample.map { boxes[it] }, s)
-                r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
-            } }
-            tryOrder.forEachIndexed { k, s -> val q = trials[k].get(); if (q > bestScore) { best = s; bestScore = q } }
-            tSample = SystemClock.elapsedRealtime()
-            if (best != null) lastScript = best
-            if (best != null) {
-                picked = best
-                // Every line is re-read, not only the ones that look broken: the main model reads Thai or
-                // Devanagari as plausible Latin ("salnswn"), which no symbol check catches. Lines of digits
-                // and punctuation read the same in any model.
-                val cand = out.indices.filter { i ->
-                    i in bad || shortFor(out[i].text, boxes[i]) ||
-                        (out[i].text.any { it.isLetter() } && quality(out[i].text, out[i].score, boxes[i]) < 0.95)
+        var picked = "-"; var reread = 0; var tSample = 0L; var early = false; var tProbe = 0L; var tAll = 0L
+        val long = boxes.indices.filter { boxes[it].width() >= boxes[it].height() * 3 }
+        // A few sample lines are read first. When most of them are another script, the script model reads the
+        // page first and the main model only re-reads what it could not, instead of every line being read twice.
+        val byW0 = long.sortedBy { boxes[it].width() }
+        val probe = if (byW0.size >= 6) listOf(byW0.last(), byW0[byW0.size - 2], byW0[byW0.size / 2], byW0[byW0.size / 2 - 1]).distinct() else emptyList()
+        val out = arrayOfNulls<Line>(boxes.size)
+        if (probe.isNotEmpty()) {
+            // Only the start of each sample line is read: a few words tell the script, and wide crops are slow.
+            val clipped = boxes.mapIndexed { i, b -> if (i in probe) clip(b) else b }
+            val pr = rec(bmp, probe.map { clipped[it] }, mainName)
+            val pq = probe.indices.map { k -> quality(pr[k].first, pr[k].second, clipped[probe[k]]) }
+            tProbe = SystemClock.elapsedRealtime() - t1
+            val badK = probe.indices.filter { k -> looksBad(Line(pr[k].first, clipped[probe[k]], pr[k].second, "main")) || pq[k] < 0.6 }
+            if (badK.size >= 2) {
+                cancel.throwIfCancelled()
+                val best = pickScript(bmp, clipped, badK.map { probe[it] }, badK.map { pq[it] }.average())
+                tSample = SystemClock.elapsedRealtime()
+                if (best != null) {
+                    early = true; picked = best
+                    val rest = boxes.indices.toList()
+                    val sr = rec(bmp, rest.map { boxes[it] }, best)
+                    val weak = ArrayList<Int>()
+                    rest.forEachIndexed { k, i ->
+                        val qs = quality(sr[k].first, sr[k].second, boxes[i])
+                        val prev = out[i]
+                        if (prev != null && quality(prev.text, prev.score, boxes[i]) > qs) return@forEachIndexed
+                        out[i] = Line(sr[k].first, boxes[i], sr[k].second, best)
+                        // Icon-sized boxes are left to the script reading: the main model only turns icons into stray CJK.
+                        if (prev == null && qs < 0.9 && (sr[k].first.isBlank() || (boxes[i].width() >= boxes[i].height() * 1.6 && sr[k].first.any { it.isLetter() }))) weak.add(i)
+                    }
+                    reread = weak.size; tAll = SystemClock.elapsedRealtime() - t1
+                    cancel.throwIfCancelled()
+                    val mr = rec(bmp, weak.map { boxes[it] }, mainName)
+                    weak.forEachIndexed { k, i ->
+                        val qm = quality(mr[k].first, mr[k].second, boxes[i]); val cur = out[i]!!
+                        if (qm > quality(cur.text, cur.score, boxes[i]) + 0.03) out[i] = Line(mr[k].first, boxes[i], mr[k].second, "main")
+                    }
                 }
-                reread = cand.size
-                val r = rec(bmp, cand.map { boxes[it] }, best)
-                cand.forEachIndexed { k, i ->
-                    val qs = quality(r[k].first, r[k].second, boxes[i]); val qm = quality(out[i].text, out[i].score, boxes[i])
-                    if (qs > qm + (if (i in bad) 0.0 else 0.03)) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
+            }
+        }
+        if (!early) {
+            val todo = boxes.indices.filter { out[it] == null }
+            val main = rec(bmp, todo.map { boxes[it] }, mainName)
+            todo.forEachIndexed { k, i -> out[i] = Line(main[k].first, boxes[i], main[k].second, "main") }
+        }
+        val t2 = SystemClock.elapsedRealtime()
+        val res = out.map { it!! }.toMutableList()
+        if (!early) {
+            // Lines the main model could not read come back blank, as stray symbols, or with a low score.
+            val bad = res.indices.filter { looksBad(res[it]) }
+            val badLong = long.filter { it in bad }
+            if (badLong.size >= 3 && badLong.size >= long.size * 0.1f) {
+                cancel.throwIfCancelled()
+                val byW = badLong.sortedBy { boxes[it].width() }
+                val sample = listOf(byW[byW.size / 2], byW.last()).distinct()
+                val best = pickScript(bmp, boxes, sample, sample.map { quality(res[it].text, res[it].score, boxes[it]) }.average())
+                tSample = SystemClock.elapsedRealtime()
+                if (best != null) {
+                    picked = best
+                    // Every letter line is re-read, not only the broken ones: the main model reads Thai or
+                    // Devanagari as plausible Latin ("salnswn"), which no symbol check catches.
+                    val cand = res.indices.filter { i ->
+                        i in bad || shortFor(res[i].text, boxes[i]) ||
+                            (res[i].text.any { it.isLetter() } && quality(res[i].text, res[i].score, boxes[i]) < 0.95)
+                    }
+                    reread = cand.size
+                    val r = rec(bmp, cand.map { boxes[it] }, best)
+                    cand.forEachIndexed { k, i ->
+                        val qs = quality(r[k].first, r[k].second, boxes[i]); val qm = quality(res[i].text, res[i].score, boxes[i])
+                        if (qs > qm + (if (i in bad) 0.0 else 0.03)) res[i] = Line(r[k].first, boxes[i], r[k].second, best)
+                    }
                 }
             }
         }
         val t3 = SystemClock.elapsedRealtime()
-        lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked]=${t3 - t2}ms(pick ${if (tSample > 0) tSample - t2 else 0}) reread=$reread boxes=${boxes.size}"
-        return out
+        lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked${if (early) ",early" else ""}]=${t3 - t2}ms(pick ${if (tSample > 0) tSample - t1 else 0}) probe=$tProbe all=$tAll trials=$trialLog reread=$reread boxes=${boxes.size}"
+        return res
+    }
+
+    private fun clip(b: Rect): Rect = Rect(b.left, b.top, minOf(b.right, b.left + b.height() * 10), b.bottom)
+
+    /** Tries every script model side by side on the sample lines; returns the one that reads them clearly better. */
+    private fun pickScript(bmp: Bitmap, boxes: List<Rect>, sample: List<Int>, mainScore: Double): String? {
+        var best: String? = null; var bestScore = mainScore + 0.1
+        trialLog = "n${sample.size} "
+        val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
+        val tt = SystemClock.elapsedRealtime()
+        val trials = tryOrder.map { s -> trialPool.submit<Double> {
+            val r = rec(bmp, sample.map { boxes[it] }, s)
+            synchronized(this) { trialLog += "$s:${SystemClock.elapsedRealtime() - tt} " }
+            r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
+        } }
+        tryOrder.forEachIndexed { k, s -> val q = trials[k].get(); if (q > bestScore) { best = s; bestScore = q } }
+        if (best != null) lastScript = best
+        return best
     }
 
     private fun looksBad(l: Line): Boolean {
@@ -216,7 +268,8 @@ object PaddleOcr {
         val order = crops.indices.sortedBy { crops[it].width }
         val res = arrayOfNulls<Pair<String, Float>>(crops.size)
         // Batches of similar width run side by side on a small pool; each session.run uses a couple of threads.
-        val batches = order.chunked(batchN)
+        // A handful of lines is spread over every worker instead of filling one batch.
+        val batches = order.chunked(minOf(batchN, (crops.size + workers - 1) / workers).coerceAtLeast(1))
         val futures = batches.map { idx -> pool.submit {
             val mw = idx.maxOf { crops[it].width }
             val plane = 48 * mw
