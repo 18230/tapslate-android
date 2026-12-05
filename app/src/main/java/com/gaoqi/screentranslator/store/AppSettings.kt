@@ -14,7 +14,7 @@ class AppSettings(context: Context) {
         set(v) = prefs.edit().putString("provider", v).apply()
 
     var targetLanguage: String
-        get() = prefs.getString("target", "zh-Hans")!!
+        get() = prefs.getString("target", null) ?: systemTarget()
         set(v) = prefs.edit().putString("target", v).apply()
 
     var bubbleX: Int
@@ -24,6 +24,21 @@ class AppSettings(context: Context) {
     var bubbleY: Int
         get() = prefs.getInt("bubbleY", -1)
         set(v) = prefs.edit().putInt("bubbleY", v).apply()
+
+    /** First run: translate into the phone's own language. */
+    private fun systemTarget(): String {
+        val l = java.util.Locale.getDefault()
+        val lang = l.language
+        return when {
+            lang == "zh" -> if (l.script == "Hant" || l.country in setOf("TW", "HK", "MO")) "zh-Hant" else "zh-Hans"
+            lang == "pt" -> if (l.country == "BR") "pt-BR" else "pt-PT"
+            lang in setOf("nb", "nn", "no") -> "no"
+            lang == "iw" || lang == "he" -> "he"
+            lang == "in" || lang == "id" -> "id"
+            lang == "tl" || lang == "fil" -> "fil"
+            else -> lang
+        }
+    }
 
     val provider: ImageTranslationProvider get() = ProviderRegistry.get(providerId)
 
@@ -36,5 +51,5 @@ class AppSettings(context: Context) {
 
     /** Target code valid for the provider (falls back to its first language). */
     fun target(p: ImageTranslationProvider = provider): String =
-        p.languages.firstOrNull { it.code == targetLanguage }?.code ?: p.languages.first().code
+        p.languages.firstOrNull { it.code == targetLanguage }?.code ?: p.languages.firstOrNull { it.code == "en" }?.code ?: p.languages.first().code
 }

@@ -9,7 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -21,8 +21,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.widget.EditText
-import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -34,6 +35,8 @@ import com.gaoqi.screentranslator.translate.ProviderRegistry
 import com.gaoqi.screentranslator.ui.Design
 import com.gaoqi.screentranslator.ui.Design.dp
 import com.gaoqi.screentranslator.ui.Design.dpi
+import com.gaoqi.screentranslator.ui.Icons
+import com.gaoqi.screentranslator.ui.LanguagePicker
 
 class MainActivity : Activity() {
     companion object {
@@ -44,15 +47,19 @@ class MainActivity : Activity() {
 
     private lateinit var settings: AppSettings
     private lateinit var root: LinearLayout
-    private lateinit var statusDot: View
     private lateinit var statusTitle: TextView
     private lateinit var statusBody: TextView
     private lateinit var primary: TextView
-    private lateinit var overlayRow: TextView
+    private lateinit var permBox: LinearLayout
+    private lateinit var overlayState: TextView
+    private lateinit var notifyState: TextView
     private lateinit var providerValue: TextView
     private lateinit var languageValue: TextView
+    private lateinit var languageSub: TextView
     private lateinit var fieldsBox: LinearLayout
     private lateinit var consoleLink: TextView
+    private lateinit var advancedBody: LinearLayout
+    private lateinit var advancedArrow: ImageView
     private val inputs = linkedMapOf<String, EditText>()
     private var provider: ImageTranslationProvider = ProviderRegistry.default
     private var pendingStart = false
@@ -63,8 +70,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Design.update(this)
         settings = AppSettings(this)
         provider = settings.provider
+        styleWindow()
         setContentView(buildUi())
         bindProvider()
         val filter = IntentFilter(ACTION_STATE_CHANGED)
@@ -77,141 +86,194 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
-        if (pendingStart && Settings.canDrawOverlays(this)) { pendingStart = false; requestProjection() }
+        if (pendingStart && Settings.canDrawOverlays(this)) { pendingStart = false; onPrimary() }
     }
 
     override fun onPause() { saveConfig(); super.onPause() }
 
+    @Suppress("DEPRECATION")
+    private fun styleWindow() {
+        window.decorView.setBackgroundColor(Design.BG)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = if (Design.night) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(light,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        }
+    }
+
     // ---------------- UI ----------------
 
     private fun buildUi(): View {
-        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Design.BG); clipToPadding = false }
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(20f), 0, dpi(20f), dpi(32f)) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Design.BG); clipToPadding = false; isVerticalScrollBarEnabled = false }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dpi(18f), 0, dpi(18f), dpi(28f)) }
         scroll.addView(root)
         scroll.setOnApplyWindowInsetsListener { v, insets ->
             @Suppress("DEPRECATION")
             v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom); insets
         }
 
-        // Header
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(4f), dpi(28f), 0, dpi(24f)) }
-        header.addView(TextView(this).apply {
-            text = "译"; setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            background = Design.rounded(Design.ACCENT, dp(14f))
-        }, LinearLayout.LayoutParams(dpi(48f), dpi(48f)))
+        // Header: app icon, name, one-line promise.
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPaddingRelative(dpi(4f), dpi(26f), 0, dpi(22f)) }
+        header.addView(ImageView(this).apply {
+            setImageDrawable(packageManager.getApplicationIcon(packageName))
+        }, LinearLayout.LayoutParams(dpi(52f), dpi(52f)))
         header.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dpi(14f), 0, 0, 0)
-            addView(text("截屏翻译", 24f, Design.TEXT, bold = true))
-            addView(text("框选屏幕任意区域，原位显示译文", 13.5f, Design.TEXT_2).apply { setPadding(0, dpi(2f), 0, 0) })
-        })
+            orientation = LinearLayout.VERTICAL; setPaddingRelative(dpi(14f), 0, 0, 0)
+            addView(text(getString(R.string.app_title), 24f, Design.TEXT, bold = true))
+            addView(text(getString(R.string.tagline), 14f, Design.TEXT_2).apply { setPadding(0, dpi(3f), 0, 0) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(header)
 
-        // Status card
-        val status = card()
-        val statusHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        statusDot = View(this)
-        statusHead.addView(statusDot, LinearLayout.LayoutParams(dpi(8f), dpi(8f)).apply { rightMargin = dpi(10f) })
-        statusTitle = text("", 17f, Design.TEXT, bold = true)
-        statusHead.addView(statusTitle)
-        status.addView(statusHead)
-        statusBody = text("", 14f, Design.TEXT_2).apply { setPadding(0, dpi(8f), 0, dpi(18f)); setLineSpacing(dp(3f), 1f) }
+        // Status card: state, one action, and what is still needed.
+        val status = card(padV = 20f)
+        statusTitle = text("", 20f, Design.TEXT, bold = true)
+        status.addView(statusTitle)
+        statusBody = text("", 14.5f, Design.TEXT_2).apply { setPadding(0, dpi(6f), 0, dpi(18f)); setLineSpacing(dp(3f), 1f) }
         status.addView(statusBody)
         primary = TextView(this).apply {
             gravity = Gravity.CENTER; textSize = 16f; typeface = Design.MEDIUM; isClickable = true
             setOnClickListener { onPrimary() }
         }
-        status.addView(primary, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(50f)))
-        overlayRow = text("", 13f, Design.TEXT_3).apply {
-            gravity = Gravity.CENTER; setPadding(0, dpi(12f), 0, 0)
-            setOnClickListener { openOverlaySettings() }
+        status.addView(primary, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
+        permBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(14f), 0, 0) }
+        overlayState = TextView(this)
+        notifyState = TextView(this)
+        permBox.addView(permRow(Icons.layers(this, Design.TEXT_2), getString(R.string.perm_overlay), overlayState) { openOverlaySettings() })
+        if (Build.VERSION.SDK_INT >= 33) {
+            permBox.addView(permRow(Icons.bell(this, Design.TEXT_2), getString(R.string.perm_notify), notifyState) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+            })
         }
-        status.addView(overlayRow)
+        status.addView(permBox)
         root.addView(status)
 
-        // Service
-        root.addView(sectionTitle("翻译服务"))
-        val service = card(padV = 4f)
-        providerValue = TextView(this)
-        service.addView(row("服务平台", providerValue) { pickProvider() })
-        service.addView(divider())
-        fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(4f)) }
-        service.addView(fieldsBox)
-        consoleLink = text("", 13.5f, Design.ACCENT).apply {
-            typeface = Design.MEDIUM; setPadding(0, dpi(6f), 0, dpi(14f))
-            setOnClickListener { provider.consoleUrl?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
-        }
-        service.addView(consoleLink)
-        root.addView(service)
-
         // Language
-        root.addView(sectionTitle("语言"))
+        root.addView(sectionTitle(getString(R.string.section_language)))
         val lang = card(padV = 4f)
-        lang.addView(row("原文", text("自动识别", 15f, Design.TEXT_3), null))
-        lang.addView(divider())
-        languageValue = TextView(this)
-        lang.addView(row("译为", languageValue) { pickLanguage() })
+        lang.addView(row(Icons.globe(this, Design.TEXT_2), getString(R.string.lang_source), text(getString(R.string.lang_auto), 15f, Design.TEXT_3), null))
+        lang.addView(divider(inset = 36f))
+        languageValue = TextView(this).apply { textSize = 15f; setTextColor(Design.TEXT); typeface = Design.MEDIUM; textDirection = View.TEXT_DIRECTION_LOCALE }
+        languageSub = TextView(this).apply { textSize = 12f; setTextColor(Design.TEXT_3) }
+        val valueBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+            addView(languageValue); addView(languageSub)
+        }
+        lang.addView(row(Icons.sparkle(this, Design.ACCENT), getString(R.string.lang_target), valueBox) { pickLanguage() })
         root.addView(lang)
 
-        // How to
-        root.addView(sectionTitle("使用方法"))
-        val how = card()
-        listOf(
-            "开启悬浮翻译，屏幕边缘会出现“译”悬浮球",
-            "在任意应用里点按悬浮球，拖动框选文字区域",
-            "译文原位覆盖显示，按住查看原图，点 × 关闭",
-        ).forEachIndexed { i, s ->
+        // How it works
+        root.addView(sectionTitle(getString(R.string.section_howto)))
+        val how = card(padV = 18f)
+        listOf(R.string.step1, R.string.step2, R.string.step3).forEachIndexed { i, s ->
             how.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
                 setPadding(0, if (i == 0) 0 else dpi(14f), 0, 0)
                 addView(TextView(context).apply {
                     text = "${i + 1}"; gravity = Gravity.CENTER; textSize = 12f; typeface = Design.MEDIUM
                     setTextColor(Design.ACCENT); background = Design.rounded(Design.ACCENT_SOFT, dp(11f))
-                }, LinearLayout.LayoutParams(dpi(22f), dpi(22f)).apply { rightMargin = dpi(12f) })
-                addView(text(s, 14.5f, Design.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }, LinearLayout.LayoutParams(dpi(22f), dpi(22f)).apply { marginEnd = dpi(12f) })
+                addView(text(getString(s), 14.5f, Design.TEXT).apply { setLineSpacing(dp(2.5f), 1f) },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             })
         }
         root.addView(how)
 
-        root.addView(text("凭据加密保存在本机，仅上传框选区域，截图不落盘。\n版本 ${packageManager.getPackageInfo(packageName, 0).versionName}", 12f, Design.TEXT_3).apply {
-            gravity = Gravity.CENTER; setPadding(0, dpi(24f), 0, 0); setLineSpacing(dp(4f), 1f)
+        // Advanced: translation service and its settings, collapsed by default.
+        root.addView(View(this), LinearLayout.LayoutParams(1, dpi(14f)))
+        val adv = card(padV = 4f)
+        advancedArrow = ImageView(this).apply { setImageDrawable(Icons.chevronDown(this@MainActivity, Design.TEXT_3)) }
+        adv.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(56f)
+            addView(icon(Icons.sliders(this@MainActivity, Design.TEXT_2)))
+            addView(text(getString(R.string.section_advanced), 15.5f, Design.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(advancedArrow, LinearLayout.LayoutParams(dpi(20f), dpi(20f)))
+            isClickable = true; background = Design.ripple(null)
+            setOnClickListener { toggleAdvanced() }
+        })
+        advancedBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        advancedBody.addView(divider())
+        providerValue = TextView(this).apply { textSize = 15f; setTextColor(Design.TEXT_2) }
+        advancedBody.addView(row(null, getString(R.string.service), providerValue) { pickProvider() })
+        advancedBody.addView(divider())
+        fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(4f)) }
+        advancedBody.addView(fieldsBox)
+        consoleLink = text("", 13.5f, Design.ACCENT).apply {
+            typeface = Design.MEDIUM; setPadding(0, dpi(4f), 0, dpi(14f))
+            setOnClickListener { provider.consoleUrl?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+        }
+        advancedBody.addView(consoleLink)
+        adv.addView(advancedBody)
+        root.addView(adv)
+
+        // Privacy + version
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP; setPaddingRelative(dpi(6f), dpi(22f), dpi(6f), 0)
+            addView(ImageView(context).apply { setImageDrawable(Icons.shield(this@MainActivity, Design.TEXT_3)) },
+                LinearLayout.LayoutParams(dpi(16f), dpi(16f)).apply { marginEnd = dpi(8f); topMargin = dpi(1f) })
+            addView(text(getString(R.string.privacy_note), 12.5f, Design.TEXT_3).apply { setLineSpacing(dp(3f), 1f) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
+        root.addView(text(getString(R.string.version, packageManager.getPackageInfo(packageName, 0).versionName ?: ""), 12f, Design.TEXT_3).apply {
+            gravity = Gravity.CENTER; setPadding(0, dpi(18f), 0, 0)
         })
         return scroll
     }
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s; textSize = size; setTextColor(color)
-        if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        if (bold) typeface = Design.BOLD
+    }
+
+    private fun icon(d: Drawable) = ImageView(this).apply {
+        setImageDrawable(d)
+        layoutParams = LinearLayout.LayoutParams(dpi(22f), dpi(22f)).apply { marginEnd = dpi(14f) }
     }
 
     private fun card(padV: Float = 20f) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = Design.rounded(Design.SURFACE, dp(18f))
-        setPadding(dpi(18f), dpi(padV), dpi(18f), dpi(padV))
-        elevation = dp(0.5f)
+        background = Design.rounded(Design.SURFACE, dp(20f))
+        setPaddingRelative(dpi(18f), dpi(padV), dpi(18f), dpi(padV))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun sectionTitle(s: String) = text(s, 13f, Design.TEXT_2).apply {
-        typeface = Design.MEDIUM; setPadding(dpi(6f), dpi(26f), 0, dpi(10f))
+        typeface = Design.MEDIUM; setPaddingRelative(dpi(6f), dpi(24f), 0, dpi(10f))
     }
 
-    private fun divider() = View(this).apply {
+    private fun divider(inset: Float = 0f) = View(this).apply {
         setBackgroundColor(Design.LINE)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { marginStart = dpi(inset) }
     }
 
-    private fun row(label: String, value: TextView, onClick: (() -> Unit)?) = LinearLayout(this).apply {
+    private fun row(icon: Drawable?, label: String, value: View, onClick: (() -> Unit)?) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dpi(56f)
+        minimumHeight = dpi(58f); setPadding(0, dpi(8f), 0, dpi(8f))
+        if (icon != null) addView(icon(icon))
         addView(text(label, 15.5f, Design.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        value.textSize = 15f
-        if (onClick != null) value.setTextColor(Design.TEXT_2)
         addView(value)
         if (onClick != null) {
-            addView(text("›", 20f, Design.TEXT_3).apply { setPadding(dpi(8f), 0, 0, dpi(2f)) })
-            isClickable = true
+            addView(ImageView(context).apply { setImageDrawable(Icons.chevron(this@MainActivity, Design.TEXT_3)) },
+                LinearLayout.LayoutParams(dpi(18f), dpi(18f)).apply { marginStart = dpi(6f) })
+            isClickable = true; background = Design.ripple(null)
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun permRow(icon: Drawable, label: String, state: TextView, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(46f)
+        addView(icon(icon).apply { layoutParams = LinearLayout.LayoutParams(dpi(20f), dpi(20f)).apply { marginEnd = dpi(12f) } })
+        addView(text(label, 14.5f, Design.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        state.textSize = 13.5f; state.typeface = Design.MEDIUM; state.compoundDrawablePadding = dpi(4f)
+        state.setPaddingRelative(dpi(12f), dpi(6f), dpi(12f), dpi(6f))
+        addView(state)
+        tag = onClick
+    }
+
+    private fun toggleAdvanced() {
+        val open = advancedBody.visibility != View.VISIBLE
+        advancedBody.visibility = if (open) View.VISIBLE else View.GONE
+        advancedArrow.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
     }
 
     private fun bindProvider() {
@@ -219,25 +281,33 @@ class MainActivity : Activity() {
         fieldsBox.removeAllViews(); inputs.clear()
         val values = settings.config(provider)
         provider.configFields.forEach { f ->
-            fieldsBox.addView(text(f.label, 13f, Design.TEXT_2).apply { setPadding(dpi(2f), dpi(4f), 0, dpi(8f)) })
-            val box = FrameLayout(this)
+            fieldsBox.addView(text(f.label, 13f, Design.TEXT_2).apply { setPaddingRelative(dpi(2f), dpi(4f), 0, dpi(8f)) })
             val input = EditText(this).apply {
                 setText(values[f.key].orEmpty())
                 hint = f.hint; setHintTextColor(Design.TEXT_3); setTextColor(Design.TEXT); textSize = 15f
                 isSingleLine = true
                 background = GradientDrawable().apply { setColor(Design.FIELD); cornerRadius = dp(12f) }
                 setPadding(dpi(14f), 0, dpi(14f), 0)
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 // Plain text field: system default keyboard, normal copy/paste (no password variation → no secure keyboard).
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                typeface = Typeface.DEFAULT
+                textDirection = View.TEXT_DIRECTION_LTR
             }
-            box.addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)))
-            fieldsBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpi(10f) })
+            fieldsBox.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)).apply { bottomMargin = dpi(10f) })
             inputs[f.key] = input
         }
         consoleLink.visibility = if (provider.consoleUrl != null) View.VISIBLE else View.GONE
-        consoleLink.text = "前往${provider.displayName}开放平台开通服务  ›"
-        languageValue.text = provider.languages.first { it.code == settings.target(provider) }.label
+        consoleLink.text = getString(R.string.open_console, provider.displayName)
+        bindLanguage()
+    }
+
+    private fun bindLanguage() {
+        val code = settings.target(provider)
+        val l = provider.languages.first { it.code == code }
+        languageValue.text = l.label
+        val loc = LanguagePicker.localizedName(code)
+        languageSub.text = loc
+        languageSub.visibility = if (loc.equals(l.label, ignoreCase = true)) View.GONE else View.VISIBLE
     }
 
     private fun saveConfig() {
@@ -247,7 +317,7 @@ class MainActivity : Activity() {
     private fun pickProvider() {
         val all = ProviderRegistry.all
         val names = all.map { "${it.displayName} · ${it.description}" }.toTypedArray()
-        dialog().setTitle("服务平台")
+        dialog().setTitle(R.string.service)
             .setSingleChoiceItems(names, all.indexOf(provider)) { d, which ->
                 saveConfig()
                 provider = all[which]; settings.providerId = provider.id
@@ -256,64 +326,91 @@ class MainActivity : Activity() {
     }
 
     private fun pickLanguage() {
-        val langs = provider.languages
-        val cur = langs.indexOfFirst { it.code == settings.target(provider) }
-        dialog().setTitle("译为")
-            .setSingleChoiceItems(langs.map { it.label }.toTypedArray(), cur) { d, which ->
-                settings.targetLanguage = langs[which].code
-                languageValue.text = langs[which].label; d.dismiss()
-            }.show()
+        LanguagePicker.show(this, provider.languages, settings.target(provider)) { l ->
+            settings.targetLanguage = l.code
+            bindLanguage()
+        }
     }
 
-    private fun dialog() = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+    private fun dialog() = AlertDialog.Builder(this,
+        if (Design.night) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
 
     // ---------------- state & actions ----------------
 
     private fun refreshStatus() {
         val running = CaptureService.isRunning
-        statusDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (running) Design.SUCCESS else Design.TEXT_3) }
-        statusTitle.text = if (running) "悬浮翻译已开启" else "悬浮翻译未开启"
-        statusBody.text = if (running) "切换到任意应用，点按屏幕边缘的“译”即可框选翻译。"
-            else "开启后，屏幕边缘出现悬浮球，随时框选翻译当前画面。"
+        statusTitle.text = getString(if (running) R.string.status_on_title else R.string.status_off_title)
+        statusTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setColor(if (running) Design.SUCCESS else Design.TEXT_3); setSize(dpi(9f), dpi(9f))
+        }, null, null, null)
+        statusTitle.compoundDrawablePadding = dpi(10f)
+        statusBody.text = getString(if (running) R.string.status_on_body else R.string.status_off_body)
         if (running) {
-            primary.text = "关闭悬浮翻译"; primary.setTextColor(Design.DANGER)
-            primary.background = Design.ripple(Design.rounded(0xFFFDECEC.toInt(), dp(14f)))
+            primary.text = getString(R.string.action_stop); primary.setTextColor(Design.DANGER)
+            primary.background = Design.ripple(Design.rounded(Design.DANGER_SOFT, dp(16f)))
         } else {
-            primary.text = "开启悬浮翻译"; primary.setTextColor(Color.WHITE)
-            primary.background = Design.ripple(Design.rounded(Design.ACCENT, dp(14f)), 0x33FFFFFF)
+            primary.text = getString(R.string.action_start); primary.setTextColor(Color.WHITE)
+            primary.background = Design.ripple(Design.rounded(Design.ACCENT, dp(16f)), 0x33FFFFFF)
         }
         val overlay = Settings.canDrawOverlays(this)
-        overlayRow.text = if (overlay) "悬浮窗权限已授权" else "需要悬浮窗权限 · 去开启"
-        overlayRow.setTextColor(if (overlay) Design.TEXT_3 else Design.ACCENT)
-        overlayRow.isClickable = !overlay
+        val notify = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        bindPerm(overlayState, overlay)
+        bindPerm(notifyState, notify)
+        // Once everything is granted and running, the checklist has done its job.
+        permBox.visibility = if (running && overlay && notify) View.GONE else View.VISIBLE
+    }
+
+    private fun bindPerm(state: TextView, granted: Boolean) {
+        val row = state.parent as? View ?: return
+        if (granted) {
+            state.text = getString(R.string.perm_granted); state.setTextColor(Design.SUCCESS); state.background = null
+            state.setCompoundDrawablesRelative(Icons.check(this, Design.SUCCESS).apply { setBounds(0, 0, dpi(16f), dpi(16f)) }, null, null, null)
+            state.setPaddingRelative(0, dpi(6f), 0, dpi(6f))
+            row.isClickable = false; row.setOnClickListener(null); row.background = null
+        } else {
+            state.text = getString(R.string.perm_allow); state.setTextColor(Design.ACCENT)
+            state.background = Design.rounded(Design.ACCENT_SOFT, dp(14f))
+            state.setCompoundDrawablesRelative(null, null, null, null)
+            state.setPaddingRelative(dpi(12f), dpi(6f), dpi(12f), dpi(6f))
+            @Suppress("UNCHECKED_CAST") val action = row.tag as? () -> Unit
+            row.isClickable = true; row.setOnClickListener { action?.invoke() }
+        }
     }
 
     private fun onPrimary() {
         if (CaptureService.isRunning) { CaptureService.stop(this); primary.postDelayed({ refreshStatus() }, 300); return }
         saveConfig()
-        val missing = provider.configFields.firstOrNull { it.required && inputs[it.key]?.text.isNullOrBlank() }
+        val missing = provider.configFields.firstOrNull { it.required && settings.config(provider)[it.key].isNullOrBlank() }
         if (missing != null) {
-            Toast.makeText(this, "请先填写${missing.label}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.fill_first, missing.label), Toast.LENGTH_SHORT).show()
+            if (advancedBody.visibility != View.VISIBLE) toggleAdvanced()
             inputs[missing.key]?.requestFocus(); return
         }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !getSharedPreferences("ui", MODE_PRIVATE).getBoolean("askedNotify", false)) {
+            getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("askedNotify", true).apply()
+            pendingAfterNotify = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
             return // continue in onRequestPermissionsResult
         }
         continueStart()
     }
 
+    private var pendingAfterNotify = false
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIFY) continueStart()
+        if (requestCode != REQ_NOTIFY) return
+        refreshStatus()
+        if (pendingAfterNotify) { pendingAfterNotify = false; continueStart() }
     }
 
     private fun continueStart() {
         if (!Settings.canDrawOverlays(this)) {
-            dialog().setTitle("需要悬浮窗权限")
-                .setMessage("悬浮球和译文需要显示在其他应用上层。请在接下来的页面中允许“截屏翻译”显示在其他应用上层。")
-                .setPositiveButton("去开启") { _, _ -> pendingStart = true; openOverlaySettings() }
-                .setNegativeButton("取消", null).show()
+            dialog().setTitle(R.string.overlay_title)
+                .setMessage(getString(R.string.overlay_msg, getString(R.string.app_name)))
+                .setPositiveButton(R.string.go_allow) { _, _ -> pendingStart = true; openOverlaySettings() }
+                .setNegativeButton(R.string.cancel, null).show()
             return
         }
         requestProjection()
@@ -335,7 +432,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_PROJECTION) return
         if (resultCode != RESULT_OK || data == null) {
-            Toast.makeText(this, "需要允许屏幕录制才能截图翻译", Toast.LENGTH_SHORT).show(); return
+            Toast.makeText(this, R.string.projection_denied, Toast.LENGTH_SHORT).show(); return
         }
         startForegroundService(Intent(this, CaptureService::class.java)
             .setAction(CaptureService.ACTION_START)
@@ -344,7 +441,7 @@ class MainActivity : Activity() {
         primary.postDelayed({
             refreshStatus()
             if (CaptureService.isRunning) {
-                Toast.makeText(this, "已开启，点按“译”悬浮球开始翻译", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.started_toast, Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
             }
         }, 500)

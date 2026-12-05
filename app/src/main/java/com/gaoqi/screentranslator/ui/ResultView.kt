@@ -30,7 +30,7 @@ class ResultView(
     private val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC202226.toInt() }
     private var closeHit = RectF()
 
-    init { contentDescription = "翻译结果，按住查看原图"; isFocusable = true; isFocusableInTouchMode = true }
+    init { contentDescription = context.getString(com.gaoqi.screentranslator.R.string.result_desc); isFocusable = true; isFocusableInTouchMode = true }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); requestFocus() }
 
@@ -57,7 +57,7 @@ class ResultView(
         c.drawLine(cx - a, cy - a, cx + a, cy + a, x); c.drawLine(cx + a, cy - a, cx - a, cy + a, x)
         closeHit = RectF(cx - dd, cy - dd, cx + dd, cy + dd)
         if (peeking && height > context.dp(30f)) {
-            val t = "原图"; val p = context.dp(6f)
+            val t = context.getString(com.gaoqi.screentranslator.R.string.original_tag); val p = context.dp(6f)
             val ty = topInset + (if (full) context.dp(16f) else m)
             val r = RectF(m + (if (full) context.dp(10f) else 0f), ty, m + (if (full) context.dp(10f) else 0f) + tag.measureText(t) + p * 2, ty + context.dp(18f))
             c.drawRoundRect(r, r.height() / 2, r.height() / 2, tagBg)

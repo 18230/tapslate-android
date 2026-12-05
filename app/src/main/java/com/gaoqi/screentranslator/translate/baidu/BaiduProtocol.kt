@@ -1,5 +1,7 @@
 package com.gaoqi.screentranslator.translate.baidu
 
+import com.gaoqi.screentranslator.App
+import com.gaoqi.screentranslator.R
 import java.net.URLEncoder
 import java.security.MessageDigest
 
@@ -34,10 +36,10 @@ object BaiduProtocol {
     }
 
     fun errorHint(code: String): String = when (code) {
-        "52003", "54001", "58000" -> "请检查 APP ID、密钥，以及图片翻译服务是否已开通。"
-        "54003", "54005" -> "请求过于频繁，请稍后再试。"
-        "54004" -> "账户额度或余额不足，请检查百度控制台。"
-        "69002", "69003", "69004" -> "图片未能被识别，请重新框选清晰的文字区域。"
-        else -> "请求未完成，请在百度控制台检查服务状态。"
+        "52003", "54001", "58000" -> App.str(R.string.baidu_hint_auth)
+        "54003", "54005" -> App.str(R.string.baidu_hint_rate)
+        "54004" -> App.str(R.string.baidu_hint_balance)
+        "69002", "69003", "69004" -> App.str(R.string.baidu_hint_image)
+        else -> App.str(R.string.baidu_hint_other)
     }
 }

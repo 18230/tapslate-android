@@ -20,7 +20,7 @@ class BubbleView(
     private val onDragEnd: () -> Unit,
 ) : View(context) {
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Design.SURFACE
+        color = Design.BUBBLE
         setShadowLayer(context.dp(6f), 0f, context.dp(2f), 0x33000000)
     }
     private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -40,7 +40,7 @@ class BubbleView(
     var closeMode = false
         set(v) { field = v }
 
-    init { setLayerType(LAYER_TYPE_SOFTWARE, null); contentDescription = "截图翻译" }
+    init { setLayerType(LAYER_TYPE_SOFTWARE, null); contentDescription = context.getString(com.gaoqi.screentranslator.R.string.bubble_desc) }
 
     override fun onDraw(c: Canvas) {
         val cx = width / 2f; val cy = height / 2f

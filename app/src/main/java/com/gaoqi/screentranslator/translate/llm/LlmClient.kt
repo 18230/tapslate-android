@@ -1,5 +1,7 @@
 package com.gaoqi.screentranslator.translate.llm
 
+import com.gaoqi.screentranslator.App
+import com.gaoqi.screentranslator.R
 import com.gaoqi.screentranslator.translate.CancelToken
 import com.gaoqi.screentranslator.translate.CancelledException
 import com.gaoqi.screentranslator.translate.TranslateException
@@ -18,7 +20,7 @@ object LlmClient {
         val base = config["baseUrl"].orEmpty().trim().trimEnd('/')
         val key = config["apiKey"].orEmpty().trim()
         val model = config["model"].orEmpty().trim()
-        if (base.isEmpty() || key.isEmpty() || model.isEmpty()) throw TranslateException("请先填写大模型的接口地址、密钥和模型 ID。")
+        if (base.isEmpty() || key.isEmpty() || model.isEmpty()) throw TranslateException(App.str(R.string.err_llm_config), fatal = true)
         val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
         val lang = LlmLanguages.englishName(target)
 
@@ -49,7 +51,7 @@ object LlmClient {
         val first = runCatching { call(url, key, model, lang, items, cancel) }
         first.getOrNull()?.let { return it }
         val e = first.exceptionOrNull()!!
-        if (e is CancelledException || (e is TranslateException && e.message?.startsWith("大模型接口") == true)) throw e
+        if (e is CancelledException || (e is TranslateException && e.fatal)) throw e
         return call(url, key, model, lang, items, cancel) // one retry for a malformed answer / flaky network
     }
 
@@ -88,18 +90,18 @@ object LlmClient {
             val code = conn.responseCode
             if (code !in 200..299) {
                 val hint = when (code) {
-                    401, 403 -> "密钥无效或没有权限。"
-                    404 -> "接口地址或模型 ID 有误。"
-                    429 -> "请求太频繁或额度用完，请稍后再试。"
-                    in 500..599 -> "服务暂时不可用，请稍后再试。"
+                    401, 403 -> App.str(R.string.hint_auth)
+                    404 -> App.str(R.string.hint_not_found)
+                    429 -> App.str(R.string.hint_rate)
+                    in 500..599 -> App.str(R.string.hint_server)
                     else -> ""
                 }
-                throw TranslateException("大模型接口错误 $code。$hint")
+                throw TranslateException(App.str(R.string.err_llm_http, code, hint).trim(), fatal = true)
             }
             conn.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
         } catch (e: IOException) {
             if (cancel.isCancelled) throw CancelledException()
-            throw TranslateException("连接大模型服务失败，请检查网络后重试。")
+            throw TranslateException(App.str(R.string.err_network))
         } finally {
             conn.disconnect()
         }
@@ -109,9 +111,9 @@ object LlmClient {
 
     /** Pulls the model's text out of the response (string content or content parts) and reads {"t": [...]}. */
     fun parse(response: String, items: List<String>): List<String> {
-        val root = runCatching { JSONObject(response) }.getOrNull() ?: throw TranslateException("大模型返回的数据无法解析。")
+        val root = runCatching { JSONObject(response) }.getOrNull() ?: throw TranslateException(App.str(R.string.err_parse))
         val msg = root.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-            ?: throw TranslateException("大模型没有返回结果。")
+            ?: throw TranslateException(App.str(R.string.err_empty))
         var content = when (val c = msg.opt("content")) {
             is String -> c
             is JSONArray -> buildString {

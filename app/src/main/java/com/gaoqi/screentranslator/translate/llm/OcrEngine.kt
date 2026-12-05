@@ -1,5 +1,7 @@
 package com.gaoqi.screentranslator.translate.llm
 
+import com.gaoqi.screentranslator.App
+import com.gaoqi.screentranslator.R
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.gaoqi.screentranslator.translate.CancelToken
@@ -44,7 +46,7 @@ object OcrEngine {
         cancel.throwIfCancelled()
         val image = InputImage.fromBitmap(bmp, 0)
         val first = run({ TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }, image)
-            ?: throw TranslateException("文字识别失败，请重试。")
+            ?: throw TranslateException(App.str(R.string.err_ocr))
         val base = lines(first, 0, bmp).toMutableList()
         scripts.forEachIndexed { i, (make, isScript) ->
             cancel.throwIfCancelled()

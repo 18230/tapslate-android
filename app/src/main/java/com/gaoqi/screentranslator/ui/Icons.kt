@@ -1,0 +1,91 @@
+package com.gaoqi.screentranslator.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import com.gaoqi.screentranslator.ui.Design.dp
+
+/** Small line icons drawn in code (24-unit grid), crisp at any density and tinted from the palette. */
+object Icons {
+    private class Line(
+        private val color: Int,
+        private val stroke: Float,
+        private val mirror: Boolean,
+        private val fill: Boolean = false,
+        private val draw: (Path) -> Unit,
+    ) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = this@Line.color; style = if (fill) Paint.Style.FILL else Paint.Style.STROKE
+            strokeWidth = stroke; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        override fun draw(c: Canvas) {
+            val b = bounds; val s = minOf(b.width(), b.height()) / 24f
+            c.save()
+            c.translate(b.left + (b.width() - 24 * s) / 2, b.top + (b.height() - 24 * s) / 2)
+            if (mirror && layoutDirection == android.util.LayoutDirection.RTL) { c.translate(24 * s, 0f); c.scale(-1f, 1f) }
+            c.scale(s, s)
+            paint.strokeWidth = stroke / s
+            val p = Path().also(draw)
+            c.drawPath(p, paint)
+            c.restore()
+        }
+        override fun isAutoMirrored() = mirror
+        override fun setAlpha(a: Int) { paint.alpha = a }
+        override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
+
+    fun check(c: Context, color: Int): Drawable = Line(color, c.dp(2.2f), false) {
+        it.moveTo(5f, 12.5f); it.lineTo(10f, 17.5f); it.lineTo(19f, 7f)
+    }
+
+    fun chevron(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), true) {
+        it.moveTo(9.5f, 6f); it.lineTo(15.5f, 12f); it.lineTo(9.5f, 18f)
+    }
+
+    fun chevronDown(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), false) {
+        it.moveTo(6f, 9.5f); it.lineTo(12f, 15.5f); it.lineTo(18f, 9.5f)
+    }
+
+    fun shield(c: Context, color: Int): Drawable = Line(color, c.dp(1.6f), false) {
+        it.moveTo(12f, 3f); it.lineTo(19.5f, 6f); it.lineTo(19.5f, 11.5f)
+        it.cubicTo(19.5f, 16f, 16.5f, 19.5f, 12f, 21f); it.cubicTo(7.5f, 19.5f, 4.5f, 16f, 4.5f, 11.5f)
+        it.lineTo(4.5f, 6f); it.close()
+        it.moveTo(8.8f, 12f); it.lineTo(11.2f, 14.4f); it.lineTo(15.4f, 9.8f)
+    }
+
+    fun layers(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), false) {
+        it.addRoundRect(android.graphics.RectF(3.5f, 7.5f, 16.5f, 20.5f), 2.5f, 2.5f, Path.Direction.CW)
+        it.moveTo(7.5f, 7.5f); it.lineTo(7.5f, 5.5f); it.cubicTo(7.5f, 4.4f, 8.4f, 3.5f, 9.5f, 3.5f)
+        it.lineTo(18.5f, 3.5f); it.cubicTo(19.6f, 3.5f, 20.5f, 4.4f, 20.5f, 5.5f); it.lineTo(20.5f, 14.5f)
+        it.cubicTo(20.5f, 15.6f, 19.6f, 16.5f, 18.5f, 16.5f); it.lineTo(16.5f, 16.5f)
+    }
+
+    fun bell(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), false) {
+        it.moveTo(6f, 16.5f); it.lineTo(6f, 11f); it.cubicTo(6f, 7.7f, 8.7f, 5f, 12f, 5f)
+        it.cubicTo(15.3f, 5f, 18f, 7.7f, 18f, 11f); it.lineTo(18f, 16.5f); it.lineTo(19.5f, 18f); it.lineTo(4.5f, 18f); it.close()
+        it.moveTo(10f, 20.5f); it.lineTo(14f, 20.5f)
+    }
+
+    fun globe(c: Context, color: Int): Drawable = Line(color, c.dp(1.7f), false) {
+        it.addCircle(12f, 12f, 8.5f, Path.Direction.CW)
+        it.moveTo(3.5f, 12f); it.lineTo(20.5f, 12f)
+        it.moveTo(12f, 3.5f); it.cubicTo(9.5f, 6f, 8.5f, 9f, 8.5f, 12f); it.cubicTo(8.5f, 15f, 9.5f, 18f, 12f, 20.5f)
+        it.moveTo(12f, 3.5f); it.cubicTo(14.5f, 6f, 15.5f, 9f, 15.5f, 12f); it.cubicTo(15.5f, 15f, 14.5f, 18f, 12f, 20.5f)
+    }
+
+    fun sliders(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), false) {
+        it.moveTo(4f, 7f); it.lineTo(20f, 7f); it.moveTo(4f, 17f); it.lineTo(20f, 17f)
+        it.addCircle(9f, 7f, 2.3f, Path.Direction.CW); it.addCircle(15f, 17f, 2.3f, Path.Direction.CW)
+    }
+
+    fun sparkle(c: Context, color: Int): Drawable = Line(color, c.dp(1.7f), false) {
+        it.moveTo(12f, 3.5f); it.cubicTo(12.8f, 8.5f, 15.5f, 11.2f, 20.5f, 12f)
+        it.cubicTo(15.5f, 12.8f, 12.8f, 15.5f, 12f, 20.5f); it.cubicTo(11.2f, 15.5f, 8.5f, 12.8f, 3.5f, 12f)
+        it.cubicTo(8.5f, 11.2f, 11.2f, 8.5f, 12f, 3.5f); it.close()
+    }
+}

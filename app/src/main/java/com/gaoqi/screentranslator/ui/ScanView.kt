@@ -70,7 +70,7 @@ class ScanView(
 
     private fun drawPill(c: Canvas, cx: Float, cy: Float) {
         val pad = context.dp(18f); val gap = context.dp(16f); val h = context.dp(40f); val spinW = context.dp(24f)
-        val title = "正在翻译全屏"; val action = "取消"
+        val title = context.getString(com.gaoqi.screentranslator.R.string.scanning); val action = context.getString(com.gaoqi.screentranslator.R.string.cancel)
         val tw = pillText.measureText(title); val aw = pillSub.measureText(action)
         val w = pad + spinW + tw + gap + context.dp(1f) + gap + aw + pad
         val r = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)

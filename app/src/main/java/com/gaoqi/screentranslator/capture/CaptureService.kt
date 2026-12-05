@@ -106,7 +106,7 @@ class CaptureService : Service() {
         endSession()
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val p = try { mpm.getMediaProjection(code, data) } catch (e: Exception) { null }
-        if (p == null) { toast("无法开启屏幕捕获，请重试。"); stopSelf(); return }
+        if (p == null) { toast(getString(R.string.capture_start_failed)); stopSelf(); return }
         projection = p
         p.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { main.post { stopSelf() } }
@@ -178,7 +178,7 @@ class CaptureService : Service() {
         if (result != null) { dismissResult(); return }
         val provider = settings.provider
         if (!provider.isConfigured(settings.config(provider))) {
-            toast("请先在设置中填写${provider.displayName}的凭据。")
+            toast(getString(R.string.need_credentials, provider.displayName))
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
@@ -195,7 +195,7 @@ class CaptureService : Service() {
             main.post {
                 if (frame == null) {
                     busy = false; setBubbleVisible(true)
-                    toast("截图失败，请重新开启悬浮翻译。")
+                    toast(getString(R.string.screenshot_failed))
                 } else showScan(frame)
             }
         }
@@ -258,8 +258,8 @@ class CaptureService : Service() {
                     val msg = when (e) {
                         is TranslateException -> e.message
                         is CancelledException -> null
-                        is OutOfMemoryError -> "选区过大，请缩小后重试。"
-                        else -> "翻译失败：${e.javaClass.simpleName}"
+                        is OutOfMemoryError -> getString(R.string.out_of_memory)
+                        else -> getString(R.string.translate_failed, e.javaClass.simpleName)
                     }
                     finishCapture(frame)
                     msg?.let { toast(it) }
@@ -301,8 +301,8 @@ class CaptureService : Service() {
                     val msg = when (e) {
                         is TranslateException -> e.message
                         is CancelledException -> null
-                        is OutOfMemoryError -> "内存不足，请重试。"
-                        else -> "翻译失败：${e.javaClass.simpleName}"
+                        is OutOfMemoryError -> getString(R.string.out_of_memory)
+                        else -> getString(R.string.translate_failed, e.javaClass.simpleName)
                     }
                     msg?.let { toast(it) }
                 }
@@ -402,7 +402,7 @@ class CaptureService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "悬浮翻译", NotificationManager.IMPORTANCE_LOW).apply {
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW).apply {
             setShowBadge(false)
         })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -410,11 +410,11 @@ class CaptureService : Service() {
             Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("悬浮翻译已开启")
-            .setContentText("点按悬浮球，框选即可翻译")
+            .setContentTitle(getString(R.string.notif_title))
+            .setContentText(getString(R.string.notif_text))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "关闭", stop).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.notif_close), stop).build())
             .build()
     }
 }

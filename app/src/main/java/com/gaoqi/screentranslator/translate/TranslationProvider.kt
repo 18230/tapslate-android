@@ -33,7 +33,8 @@ data class ImageConstraints(
     val maxBytes: Int,
 )
 
-class TranslateException(message: String) : Exception(message)
+/** [fatal]: a definite answer from the service (bad key, quota...) that a retry will not fix. */
+class TranslateException(message: String, val fatal: Boolean = false) : Exception(message)
 
 /** Cooperative cancellation shared between UI and the network thread. */
 class CancelToken {

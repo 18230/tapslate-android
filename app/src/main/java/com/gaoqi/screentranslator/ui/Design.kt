@@ -1,29 +1,43 @@
 package com.gaoqi.screentranslator.ui
 
 import android.content.Context
-import android.graphics.Color
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.content.res.ColorStateList
 import android.util.TypedValue
 
-/** Shared design tokens: light neutral surfaces, one blue accent. */
+/** Shared design tokens: neutral surfaces, one blue accent, light and dark palettes. */
 object Design {
-    const val ACCENT = 0xFF2F6BFF.toInt()
-    const val ACCENT_PRESSED = 0xFF1F55E0.toInt()
-    const val ACCENT_SOFT = 0xFFEAF0FF.toInt()
-    const val BG = 0xFFF4F5F7.toInt()
-    const val SURFACE = Color.WHITE
-    const val TEXT = 0xFF14161A.toInt()
-    const val TEXT_2 = 0xFF5F6670.toInt()
-    const val TEXT_3 = 0xFF9AA0A8.toInt()
-    const val LINE = 0xFFE9EBEF.toInt()
-    const val FIELD = 0xFFF4F5F7.toInt()
-    const val SUCCESS = 0xFF18A058.toInt()
-    const val DANGER = 0xFFE5484D.toInt()
+    @Volatile var night = false
+        private set
+
+    fun update(c: Context) {
+        night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun pick(day: Long, dark: Long) = (if (night) dark else day).toInt()
+
+    val ACCENT get() = pick(0xFF2F6BFF, 0xFF5B8CFF)
+    val ACCENT_PRESSED get() = pick(0xFF1F55E0, 0xFF4677F0)
+    val ACCENT_SOFT get() = pick(0xFFEAF0FF, 0xFF1D2A4A)
+    val BG get() = pick(0xFFF4F5F7, 0xFF0E0F12)
+    val SURFACE get() = pick(0xFFFFFFFF, 0xFF1A1C20)
+    val TEXT get() = pick(0xFF14161A, 0xFFF2F3F5)
+    val TEXT_2 get() = pick(0xFF5F6670, 0xFFA7ADB6)
+    val TEXT_3 get() = pick(0xFF9AA0A8, 0xFF6E747D)
+    val LINE get() = pick(0xFFE9EBEF, 0xFF2A2D33)
+    val FIELD get() = pick(0xFFF4F5F7, 0xFF24272C)
+    val SUCCESS get() = pick(0xFF18A058, 0xFF34C77B)
+    val SUCCESS_SOFT get() = pick(0xFFE7F6EE, 0xFF15301F)
+    val DANGER get() = pick(0xFFE5484D, 0xFFFF6369)
+    val DANGER_SOFT get() = pick(0xFFFDECEC, 0xFF3A1D1F)
+    /** The floating bubble stays light on every background so it is always easy to find. */
+    val BUBBLE get() = pick(0xFFFFFFFF, 0xFF26292F)
 
     val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    val BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
 
     fun Context.dp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
     fun Context.dpi(v: Float): Int = dp(v).toInt()
@@ -33,6 +47,6 @@ object Design {
         if (stroke > 0) setStroke(stroke, strokeColor)
     }
 
-    fun ripple(bg: GradientDrawable, rippleColor: Int = 0x22000000) =
-        RippleDrawable(ColorStateList.valueOf(rippleColor), bg, null)
+    fun ripple(bg: GradientDrawable?, rippleColor: Int = if (night) 0x22FFFFFF else 0x14000000) =
+        RippleDrawable(ColorStateList.valueOf(rippleColor), bg, bg ?: GradientDrawable().apply { setColor(-1) })
 }
