@@ -98,9 +98,8 @@ class MainActivity : Activity() {
 
     override fun onPause() { saveConfig(); super.onPause() }
 
-    @Suppress("DEPRECATION")
     /** Android 13+: the launch splash uses the in-app Light/Dark choice from the next launch on. */
-    /** Holds the launch splash for about 1.2 s (cold start only), then fades it out. */
+    /** Holds the launch splash for about 1.2 s (cold start only), then lets the system remove it (no custom exit: taking over the splash view makes ColorOS redraw it and blink). */
     private fun holdSplash(saved: Bundle?) {
         if (saved != null) return
         val start = android.os.SystemClock.uptimeMillis()
@@ -111,9 +110,6 @@ class MainActivity : Activity() {
                 content.viewTreeObserver.removeOnPreDrawListener(this); return true
             }
         })
-        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { v ->
-            v.animate().alpha(0f).setDuration(220).withEndAction { v.remove() }.start()
-        }
     }
 
     private fun applySplashTheme() {
