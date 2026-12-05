@@ -1,0 +1,13 @@
+name = "tapslate-site"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+workers_dev = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[routes]]
+pattern = "tapslate.geekicool.com"
+custom_domain = true
