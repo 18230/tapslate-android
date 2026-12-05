@@ -45,11 +45,17 @@ object OcrEngine {
                 if (rest.any { it.isLetter() }) markerEnd(bmp, box, m.value.trimEnd().length.toFloat() / t.length)?.let { x -> box = Rect(x, box.top, box.right, box.bottom); t = rest }
             }
             t = stripMarks(t)
+            // A lone Latin letter before non-Latin text ("Q 搜索设置项") is an icon the recogniser saw at the box's
+            // edge; the detector already left the icon out, so drop the letter and cut only where pixels show a gap.
+            val iconHead = ICON_HEAD.find(t)
+            if (iconHead != null) t = t.substring(iconHead.value.length)
             if (!t.any { it.isLetter() }) return@forEachIndexed
-            IconTrim.trim(bmp, t, box)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, i, l.score, IconTrim.inkColor(bmp, b2)) }
+            IconTrim.trim(bmp, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, i, l.score, IconTrim.inkColor(bmp, b2)) }
         }
         return OcrResult(out, false)
     }
+
+    private val ICON_HEAD = Regex("^[A-Za-z]\\s+(?=[^\\x00-\\x7F])")
 
     private val PADDLE_MARK = Regex("^(\\d{1,3}[.)]\\s*[\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])\\s*(?=\\p{L})")
 

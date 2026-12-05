@@ -254,11 +254,16 @@ object OverlayRenderer {
         val boxW = box.width().toFloat()
         val anchoredRight = align0 == Layout.Alignment.ALIGN_NORMAL && p.lines.size == 1 && box.left > W * 0.45f &&
             rightLimit - box.right < lh * 0.6f && box.left - leftLimit > lh * 2f
-        val align = if (anchoredRight) Layout.Alignment.ALIGN_OPPOSITE else align0
+        val align0b = if (anchoredRight) Layout.Alignment.ALIGN_OPPOSITE else align0
+        // A right-to-left translation (Arabic, Hebrew…) starts at the right edge of the original text and grows to the
+        // left, so it never runs into a column on its right; StaticLayout's NORMAL already right-aligns RTL paragraphs.
+        val rtl = text.firstOrNull { Character.getDirectionality(it).let { d -> d == Character.DIRECTIONALITY_LEFT_TO_RIGHT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC } }
+            ?.let { Character.getDirectionality(it) != Character.DIRECTIONALITY_LEFT_TO_RIGHT } ?: false
+        val rightAnchored = if (rtl) align0b != Layout.Alignment.ALIGN_CENTER else align0b == Layout.Alignment.ALIGN_OPPOSITE
+        val align = if (rtl && align0b != Layout.Alignment.ALIGN_CENTER) Layout.Alignment.ALIGN_NORMAL else align0b
         val avail = when (align) {
             Layout.Alignment.ALIGN_CENTER -> 2 * min(box.exactCenterX() - leftLimit, rightLimit - box.exactCenterX())
-            Layout.Alignment.ALIGN_OPPOSITE -> box.right - leftLimit
-            else -> rightLimit - box.left
+            else -> if (rightAnchored) box.right - leftLimit else rightLimit - box.left
         }.coerceAtLeast(boxW)
         // Empty background below the paragraph (same card / panel), for an extra wrapped line if really needed.
         val roomBelow = if (uniform) (freeBelow(src, box, bg, (box.bottom + lh * 2.5f).toInt().coerceAtMost(H - 1)) - box.bottom - padY - lh * 0.3f).coerceAtLeast(0f) else 0f
@@ -311,8 +316,7 @@ object OverlayRenderer {
 
         val x = when (align) {
             Layout.Alignment.ALIGN_CENTER -> box.exactCenterX() - width / 2f
-            Layout.Alignment.ALIGN_OPPOSITE -> box.right - width
-            else -> box.left.toFloat()
+            else -> if (rightAnchored) box.right - width else box.left.toFloat()
         }
         val y = when {
             wrapped -> box.top.toFloat() - (layout.height - lh - min(roomBelow, lh * 1.2f)).coerceAtLeast(0f) / 2f
@@ -519,3 +523,4 @@ object OverlayRenderer {
 
     private fun lum(c: Int): Float = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
 }
+
