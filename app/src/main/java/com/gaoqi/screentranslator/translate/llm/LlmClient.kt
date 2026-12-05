@@ -11,13 +11,8 @@ import java.net.URL
 
 /** OpenAI-compatible chat-completions client that translates a list of strings in one shot, with context. */
 object LlmClient {
-    private const val MAX_ITEMS = 60
-    private const val MAX_CHARS = 3500
-
-    private val langNames = mapOf(
-        "zh-Hans" to "Simplified Chinese", "zh-Hant" to "Traditional Chinese",
-        "en" to "English", "ja" to "Japanese", "ko" to "Korean",
-    )
+    private const val MAX_ITEMS = 200
+    private const val MAX_CHARS = 9000
 
     fun translate(texts: List<String>, target: String, config: Map<String, String>, cancel: CancelToken): List<String> {
         val base = config["baseUrl"].orEmpty().trim().trimEnd('/')
@@ -25,7 +20,7 @@ object LlmClient {
         val model = config["model"].orEmpty().trim()
         if (base.isEmpty() || key.isEmpty() || model.isEmpty()) throw TranslateException("请先填写大模型的接口地址、密钥和模型 ID。")
         val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
-        val lang = langNames[target] ?: "Simplified Chinese"
+        val lang = LlmLanguages.englishName(target)
 
         // Split very busy screens into chunks and run them in parallel.
         val chunks = ArrayList<IntRange>()
@@ -59,13 +54,14 @@ object LlmClient {
     }
 
     private fun systemPrompt(lang: String) = """
-        You translate text that OCR extracted from a phone screenshot. The user message is a JSON object mapping ids to strings, in reading order (top to bottom). Translate every string into $lang.
-        Rules:
-        - Output ONLY a JSON object with exactly the same ids, each mapped to its translation. Never merge, split, drop or reorder ids.
-        - Use the other strings as context so UI terms and sentences read naturally, like a professionally localized app.
-        - Keep translations concise; each one is drawn back in the same space as its original.
-        - If a string is already in $lang, or is only a number, time, date, URL, email, code, username or brand/app name, return it unchanged.
-        - Silently fix obvious OCR mistakes. No explanations, notes, or extra quotes.
+        You are a professional app and web localizer. The user message is a JSON object mapping ids to text that OCR read from ONE phone screenshot, in reading order (top to bottom, left to right). The source language can be anything and may be mixed. Translate every value into $lang.
+        How to translate:
+        - First read ALL items together to understand what screen this is (settings page, article, chat, shop, game…). Use that context for every item: consistent terminology, the right sense of ambiguous words, and the standard wording that major apps use in $lang for buttons, menus, tabs and system settings.
+        - Short items are usually UI labels, buttons or menu entries: keep them short and idiomatic (e.g. a button stays a short verb phrase). Long items are running text: translate naturally and fluently, faithful to the meaning.
+        - Each translation is drawn back in the space of its original, so prefer the more concise of equally good wordings.
+        - Return an item unchanged if it is already in $lang, or is only a number, price, time, date, URL, email, file name, code, username, hashtag, or a brand/app/product name.
+        - Keep numbers, units, punctuation style and placeholders correct for $lang. Silently fix obvious OCR errors (wrong letters, missing spaces, a search icon read as a leading \"Q\", look-alike characters such as 顶 for 项). A user's display name or nickname next to an avatar is a username: keep it unchanged.
+        Output ONLY a JSON object with exactly the same ids, each mapped to its translation as a plain string. Never merge, split, drop or reorder ids. No explanations.
     """.trimIndent()
 
     private fun call(url: String, key: String, model: String, lang: String, items: List<String>, cancel: CancelToken): List<String> {

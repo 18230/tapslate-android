@@ -22,8 +22,9 @@ class RenderProbeTest {
             val src = BitmapFactory.decodeFile(f.absolutePath)
             android.util.Log.i("PROBE", "start ${f.name}")
             val t0 = System.currentTimeMillis()
-            val out = LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), 0)
+            val out = LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), 100)
             android.util.Log.i("PROBE", "${f.name} ${System.currentTimeMillis() - t0}ms")
+            File(dir, f.name.replaceFirst("in_", "log_").replace(".png", ".txt")).writeText(LlmOverlayProvider.lastDebug)
             File(dir, f.name.replaceFirst("in_", "out_")).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }

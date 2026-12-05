@@ -20,6 +20,17 @@ object TextJoin {
             b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
     }
 
+    /** Joins words of one line: no space between CJK words, one space otherwise. */
+    fun words(ws: List<String>): String {
+        val sb = StringBuilder()
+        for (w in ws) {
+            if (w.isEmpty()) continue
+            if (sb.isNotEmpty() && !(isCjk(sb.last()) && isCjk(w.first()))) sb.append(' ')
+            sb.append(w)
+        }
+        return sb.toString()
+    }
+
     /** Joins wrapped lines: no space between CJK, de-hyphenates Latin words, single space otherwise. */
     fun join(lines: List<String>): String {
         val sb = StringBuilder()
@@ -43,16 +54,11 @@ object TextJoin {
 object LayoutGrouper {
     fun group(lines: List<OcrLine>): List<Para> {
         val paras = ArrayList<Para>()
-        // Keep ML Kit's block split (it already separates columns / UI regions), then refine inside each block.
-        lines.groupBy { it.block }.values.forEach { blockLines ->
-            var cur: Para? = null
-            for (l in blockLines.sortedBy { it.box.top }) {
-                val c = cur
-                if (c != null && continues(c, l)) c.lines += l
-                else Para(mutableListOf(l)).also { cur = it; paras += it }
-            }
+        // Top to bottom; each line joins the paragraph whose last line sits directly above it and wraps into it.
+        for (l in lines.sortedWith(compareBy({ it.box.top }, { it.box.left }))) {
+            val target = paras.filter { continues(it, l) }.minByOrNull { l.box.top - it.lines.last().box.bottom }
+            if (target != null) target.lines += l else paras += Para(mutableListOf(l))
         }
-        // Reading order: top to bottom, then left to right.
         return paras.sortedWith(compareBy({ it.box.top / 8 }, { it.box.left }))
     }
 
@@ -60,14 +66,25 @@ object LayoutGrouper {
         val prev = p.lines.last()
         val h = prev.box.height().toFloat()
         val ratio = l.box.height() / h
-        if (ratio < 0.75f || ratio > 1.33f) return false
+        // A footnote mark ([1]) or a tall glyph can inflate a body line by ~30%; accept that only for a
+        // line that sits tight under a long, left-aligned paragraph line.
+        val tight = l.box.top - prev.box.bottom < 0.6f * h && abs(l.box.left - prev.box.left) < 0.5f * h && prev.box.width() > 10f * h
+        if (ratio < 0.84f || ratio > 1.2f || (tight && false)) return false
+        val first = l.text.firstOrNull() ?: return false
+        val lower = first.isLowerCase()
         val gap = l.box.top - prev.box.bottom
-        if (gap > 0.9f * h || gap < -0.5f * h) return false
+        if (gap > (if (lower) 1.4f else 1.1f) * h || gap < -0.3f * h) return false
         val pb = p.box
-        if (abs(l.box.left - pb.left) > 1.6f * h) return false
+        val dl = l.box.left - pb.left
+        // Same left edge, or a hanging indent when the line clearly continues a sentence.
+        if (abs(dl) > 1.2f * h && !(lower && dl > 0 && dl < 4f * h)) return false
+        if (l.box.right > pb.right + 2f * h && p.lines.size > 1) return false
         // The previous line must be a wrapped line of running text: long, and reaching the paragraph's right edge.
         if (prev.box.width() < 6f * h) return false
         if (p.lines.size > 1 && prev.box.right < pb.right - 2.5f * h) return false
+        // A line ending a sentence followed by a capitalised line is usually a new item, unless it's a long block.
+        val end = prev.text.lastOrNull() ?: return false
+        if ((end == '.' || end == '。' || end == ':' || end == '：') && first.isUpperCase() && prev.box.right < pb.right - 1.5f * h) return false
         return true
     }
 }
