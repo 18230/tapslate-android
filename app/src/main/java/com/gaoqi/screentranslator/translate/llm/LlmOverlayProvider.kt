@@ -36,17 +36,25 @@ object LlmOverlayProvider : ImageTranslationProvider, BitmapTranslationProvider 
     @Volatile var lastDebug: String = ""
 
     override fun translateBitmap(src: Bitmap, targetCode: String, config: Map<String, String>, cancel: CancelToken, skipTop: Int): Bitmap {
-        val lines = OcrEngine.recognize(src, cancel)
-            .filter { it.box.top >= skipTop && it.text.any { c -> c.isLetter() } }
+        val ocr = OcrEngine.recognize(src, cancel)
+        val lines = ocr.lines.filter { it.box.top >= skipTop && (ocr.garbled || it.text.any { c -> c.isLetter() }) }
         cancel.throwIfCancelled()
         if (lines.isEmpty()) throw TranslateException(App.str(R.string.err_no_text))
-        val paras = LayoutGrouper.group(lines)
-        val translations = LlmClient.translate(paras.map { it.text }, targetCode, config, cancel)
+        val paras = LayoutGrouper.group(lines, geometric = ocr.garbled)
+        // Script the on-device OCR cannot read (Cyrillic, Thai, Greek, Hebrew…): let the model read the screenshot.
+        val garbled = ocr.garbled
+        val vision = if (garbled) LlmClient.vision(src, paras.map { it.box }) else null
+        val raw0 = LlmClient.translate(paras.map { it.text }, targetCode, config, cancel, vision)
+        // Chevrons, dots and arrows the model copied from the strip are UI chrome, not text: drop them.
+        val chrome = Regex("^[\\s>›»•●·→<‹«]+|[\\s>›»•●·→<‹«]+$")
+        val translations = if (vision == null) raw0 else raw0.map { it.replace(chrome, "") }
         OverlayRenderer.errors.clear()
-        if (BuildConfig.DEBUG) lastDebug = paras.indices.joinToString("\n") { i -> "${paras[i].box.toShortString()} [${paras[i].text}] -> [${translations.getOrNull(i)}]" }
+        // What the model read decides the source script (glyph size reference) on unreadable screens.
+        if (vision != null) paras.forEachIndexed { i, p -> LlmClient.lastSources.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { p.readText = it } }
+        if (BuildConfig.DEBUG) lastDebug = "vision=$garbled\n" + lines.joinToString("\n") { "L ${it.box.toShortString()} b${it.block}" } + "\n" + paras.indices.joinToString("\n") { i -> "${paras[i].box.toShortString()} [${paras[i].text}] -> [${translations.getOrNull(i)}]" }
         cancel.throwIfCancelled()
         return OverlayRenderer.render(src, paras, translations).also {
-            if (BuildConfig.DEBUG) lastDebug += "\n---\n" + OverlayRenderer.errors.joinToString("\n")
+            if (BuildConfig.DEBUG) lastDebug += "\n---\n" + OcrEngine.debug + OverlayRenderer.errors.joinToString("\n")
         }
     }
 }

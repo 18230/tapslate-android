@@ -2,6 +2,7 @@ package com.gaoqi.screentranslator.translate.llm
 
 import android.graphics.Rect
 import kotlin.math.abs
+import kotlin.math.max
 
 /** A paragraph (or a single UI label): consecutive OCR lines that wrap into one another. */
 class Para(val lines: MutableList<OcrLine>) {
@@ -9,6 +10,8 @@ class Para(val lines: MutableList<OcrLine>) {
     /** Median line height in px. */
     val lineHeight: Int get() = lines.map { it.box.height() }.sorted()[lines.size / 2]
     val text: String get() = TextJoin.join(lines.map { it.text })
+    /** The real source text when the model had to read it from the image. */
+    var readText: String? = null
 }
 
 object TextJoin {
@@ -52,11 +55,11 @@ object TextJoin {
 
 /** Merges OCR lines into paragraphs so the model translates whole sentences, not fragments. */
 object LayoutGrouper {
-    fun group(lines: List<OcrLine>): List<Para> {
+    fun group(lines: List<OcrLine>, geometric: Boolean = false): List<Para> {
         val paras = ArrayList<Para>()
         // Top to bottom; each line joins the paragraph whose last line sits directly above it and wraps into it.
         for (l in lines.sortedWith(compareBy({ it.box.top }, { it.box.left }))) {
-            val target = paras.filter { continues(it, l) }.minByOrNull { l.box.top - it.lines.last().box.bottom }
+            val target = paras.filter { if (geometric) continuesGeo(it, l) else continues(it, l) }.minByOrNull { l.box.top - it.lines.last().box.bottom }
             if (target != null) target.lines += l else paras += Para(mutableListOf(l))
         }
         return paras.sortedWith(compareBy({ it.box.top / 8 }, { it.box.left }))
@@ -65,6 +68,26 @@ object LayoutGrouper {
     private fun inkDist(a: Int, b: Int): Int {
         fun ch(c: Int, s: Int) = (c shr s) and 0xFF
         return abs(ch(a, 16) - ch(b, 16)) + abs(ch(a, 8) - ch(b, 8)) + abs(ch(a, 0) - ch(b, 0))
+    }
+
+    /** Unreadable text: wrapped lines of one paragraph by geometry alone (same column, same size, tight pitch). */
+    private fun lum(c: Int) = (0.3f * ((c shr 16) and 0xFF) + 0.59f * ((c shr 8) and 0xFF) + 0.11f * (c and 0xFF))
+
+    private fun continuesGeo(p: Para, l: OcrLine): Boolean {
+        val prev = p.lines.last(); val h = p.lines.map { it.box.height() }.sorted()[p.lines.size / 2].toFloat()
+        val ratio = l.box.height() / h
+        // Thai/Devanagari marks above and below make neighbouring rows of one paragraph differ by up to ~1.7x.
+        if (ratio < 0.55f || ratio > 1.8f) return false
+        val gap = l.box.top - prev.box.bottom
+        if (gap > 1.2f * h || gap < -0.35f * h) return false
+        val pb = p.box
+        if (abs(l.box.left - pb.left) > 0.9f * h) return false
+        // Running text mixes black words with blue links, so only a clear brightness step plus a smaller size
+        // (a white title over its grey subtitle) splits the rows.
+        if (prev.ink != 0 && l.ink != 0 && abs(lum(prev.ink) - lum(l.ink)) > 70 && (ratio < 0.95f || l.box.height() > 1.05f * prev.box.height() && lum(l.ink) > lum(prev.ink))) return false
+        if (prev.box.width() < 6f * h) return false
+        // The line above must be a wrapped line: well over half the column wide (a long next word can cut it short).
+        return prev.box.width() >= 0.55f * max(pb.width(), l.box.width())
     }
 
     private fun continues(p: Para, l: OcrLine): Boolean {

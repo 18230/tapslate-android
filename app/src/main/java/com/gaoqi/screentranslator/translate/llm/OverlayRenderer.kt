@@ -34,16 +34,39 @@ object OverlayRenderer {
     )
 
     val errors = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var inkMedian = 0f
+
+    /** Height of a row's core band (x-height for Latin/Cyrillic, consonant body for Thai): rows dense with ink. */
+    private fun coreHeight(src: Bitmap, b: Rect, bg: Int): Int {
+        val t = b.top.coerceIn(0, src.height - 1); val bt = (b.bottom - 1).coerceIn(t, src.height - 1)
+        val l = b.left.coerceIn(0, src.width - 1); val r = (b.right - 1).coerceIn(l, src.width - 1)
+        val step = max(1, (r - l) / 200)
+        val cnt = IntArray(bt - t + 1) { i -> var n = 0; var x = l; while (x <= r) { if (dist(src.getPixel(x, t + i), bg) > 70) n++; x += step }; n }
+        val peak = cnt.maxOrNull() ?: return 0
+        if (peak == 0) return 0
+        val rows = cnt.indices.filter { cnt[it] >= peak * 0.45f }
+        return rows.last() - rows.first() + 1
+    }
+
+    private fun coreSample(t: String): String? = when {
+        t.any { it in '\u0E00'..'\u0E7F' } -> "กนบ"
+        t.any { it in '\u0400'..'\u04FF' } -> "аон"
+        t.any { it in '\u0370'..'\u03FF' } -> "αον"
+        else -> null
+    }
 
     fun render(src: Bitmap, paras: List<Para>, translations: List<String>): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         snapColumns(paras)
         val metrics = paras.map { measure(src, it) }
-        val inkColors = paras.map { foreground(src, it, background(src, RectF(it.box)).first).first }
+        val fgs = paras.map { foreground(src, it, background(src, RectF(it.box)).first) }
+        val inkColors = fgs.map { it.first }
+        // Read by the model (Thai, Cyrillic…): weight is judged against the screen's own typical text.
+        inkMedian = if (paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
         val norm = harmonizedLineHeights(metrics.map { it.first }, paras, inkColors)
         fun planOf(i: Int, cap: Float): Plan? {
             val t = translations.getOrNull(i)?.trim().orEmpty()
-            return if (t.isEmpty() || same(t, paras[i].text)) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
+            return if (t.isEmpty() || t.none { it.isLetter() } || same(t, paras[i].text) || same(t, paras[i].readText.orEmpty())) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
         }
         val first = paras.indices.map { planOf(it, Float.MAX_VALUE) }
         // Same style on screen (same line height, same text colour) -> same size after translation: a paragraph
@@ -57,13 +80,14 @@ object OverlayRenderer {
         val plans = paras.indices.mapNotNull { i ->
             val p0 = first[i] ?: return@mapNotNull null
             val cap = caps[key[i]]
-            if (cap != null && p0.size > cap) planOf(i, cap) ?: p0 else p0
+            // Far above the group's size it is a heading that merely shares the snapped line height: keep it.
+            if (cap != null && p0.size > cap && p0.size < cap * 1.4f) planOf(i, cap) ?: p0 else p0
         }
         val canvas = Canvas(out)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         // Erase everything first so one paragraph's text is never painted over by a neighbour's fill.
         plans.forEach { p ->
-            fillPaint.color = if (p.uniform) p.bg else (p.bg and 0x00FFFFFF) or (0xF0 shl 24)
+            fillPaint.color = if (p.uniform) p.bg else p.bg or (0xFF shl 24)
             if (p.uniform) canvas.drawRect(p.fill, fillPaint) else canvas.drawRoundRect(p.fill, p.radius, p.radius, fillPaint)
         }
         plans.forEach { p ->
@@ -187,18 +211,25 @@ object OverlayRenderer {
         val (fg, ink) = foreground(src, p, bg)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             color = fg
-            typeface = if (ink > 0.30f) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = if (ink > 0.30f && (inkMedian == 0f || ink > inkMedian * 1.3f)) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
         // Font size whose glyphs are as tall as the original glyphs (CJK vs Latin measured on reference glyphs).
         paint.textSize = 100f
         // Recover the ORIGINAL font size from the source script's glyph, then draw the translation at that
         // same size: Chinese -> English and English -> Chinese keep the visual weight of the original UI.
-        val ref = Rect(); val sample = refGlyph(p.text)
+        val ref = Rect(); val sample = refGlyph(p.readText ?: p.text)
         paint.getTextBounds(sample, 0, sample.length, ref)
-        val base = (normLh * 100f / max(1, ref.height())).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).coerceAtMost(cap)
+        val sampleCore = p.readText?.let { coreSample(it) }
+        val base0 = if (sampleCore != null) {
+            // Marks above/below change a Thai row's height a lot; its core band does not.
+            val cores = p.lines.map { coreHeight(src, it.box, bg) }.filter { it > 0 }.sorted()
+            val cr = Rect(); paint.getTextBounds(sampleCore, 0, sampleCore.length, cr)
+            if (cores.isEmpty() || cr.height() == 0) null else cores[cores.size / 2] * 100f / cr.height()
+        } else null
+        val base = (base0 ?: (normLh * 100f / max(1, ref.height()))).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).coerceAtMost(cap)
 
         val pitch = if (visualLines > 1) (box.height() - lh) / (visualLines - 1) else base * 1.3f
-        val align0 = alignment(p, W)
+        val align0 = alignment(p, W, all)
 
         // Free space on this row: empty background up to the nearest text, icon, dot, chevron or edge.
         val gapMin = lh * 0.6f
@@ -284,7 +315,7 @@ object OverlayRenderer {
             multi -> box.top + ((lh - nat) / 2f).coerceAtLeast(0f) * (size / base)
             else -> box.exactCenterY() - layout.height / 2f
         }
-        errors += "plan [$text] box=${box.toShortString()} lh=${"%.1f".format(lh)} norm=${"%.1f".format(normLh)} k=$visualLines base=${"%.1f".format(base)} size=${"%.1f".format(size)} uni=$uniform L=${leftLimit.toInt()} R=${rightLimit.toInt()} al=$align"
+        errors += "plan [$text] box=${box.toShortString()} lh=${"%.1f".format(lh)} norm=${"%.1f".format(normLh)} k=$visualLines base=${"%.1f".format(base)} size=${"%.1f".format(size)} uni=$uniform L=${leftLimit.toInt()} R=${rightLimit.toInt()} al=$align w=${width.toInt()} h=${height.toInt()} pitch=${"%.1f".format(pitch)} lines=${layout.lineCount} lay=${layout.height}"
         val used = RectF(x + layout.minLeft(), y, x + layout.maxRight(), y + layout.height)
         val fill = RectF(region).apply { union(RectF(used.left - padX, used.top - padY, used.right + padX, used.bottom + padY)); clampTo(W, H) }
         return Plan(fill, uniform, bg, layout, x, y, lh * 0.25f, size)
@@ -294,7 +325,12 @@ object OverlayRenderer {
     private fun refGlyph(t: String): String = when {
         t.any { it in '\uAC00'..'\uD7AF' } -> "한"
         t.any { isCjk(it) } -> "国"
-        t.any { it in '\u0E00'..'\u0E7F' } -> "ก่"
+        t.any { it in '\u0E00'..'\u0E7F' } -> {
+            // A Thai row's ink height depends on which marks it carries (above, below, both).
+            val above = t.any { it in "\u0E31\u0E34\u0E35\u0E36\u0E37\u0E47\u0E48\u0E49\u0E4A\u0E4B\u0E4C" }
+            val below = t.any { it in "\u0E38\u0E39\u0E3A" } || t.any { it in "\u0E0E\u0E0F\u0E24\u0E26" }
+            when { above && below -> "ที่ญุ"; above -> "ที่"; below -> "กุ"; else -> "กา" }
+        }
         t.any { it in '\u0900'..'\u097F' } -> "कि"
         t.any { it in '\u0980'..'\u09FF' } -> "কি"
         t.any { it in '\u0600'..'\u06FF' } -> "بلج"
@@ -349,7 +385,7 @@ object OverlayRenderer {
             val k = s / base
             val allowed = max(1, ((h - lh * k) / (pitch * k)).toInt() + 1)
             if (l.lineCount > allowed) return false
-            for (i in 0 until l.lineCount) if (l.getLineWidth(i) > w + 0.5f) return false
+            for (i in 0 until l.lineCount) if (l.getLineMax(i) > w + 0.5f) return false
             return true
         }
         if (ok(base)) return base
@@ -359,7 +395,7 @@ object OverlayRenderer {
         return lo
     }
 
-    private fun alignment(p: Para, screenW: Int): Layout.Alignment {
+    private fun alignment(p: Para, screenW: Int, all: List<Para> = emptyList()): Layout.Alignment {
         val b = p.box
         return if (p.lines.size > 1) {
             val lefts = p.lines.map { it.box.left }; val centers = p.lines.map { it.box.exactCenterX() }
@@ -370,7 +406,9 @@ object OverlayRenderer {
         } else {
             val cx = b.exactCenterX()
             when {
-                abs(cx - screenW / 2f) < screenW * 0.025f && b.left > screenW * 0.12f -> Layout.Alignment.ALIGN_CENTER
+                abs(cx - screenW / 2f) < screenW * 0.025f && b.left > screenW * 0.12f &&
+                    // A row of a list (other labels start at the same x) is left-aligned even when it happens to sit centred.
+                    all.none { it !== p && abs(it.box.left - b.left) <= max(6, p.lineHeight / 4) } -> Layout.Alignment.ALIGN_CENTER
                 screenW - b.right < screenW * 0.13f && b.left > screenW * 0.55f -> Layout.Alignment.ALIGN_OPPOSITE
                 else -> Layout.Alignment.ALIGN_NORMAL
             }

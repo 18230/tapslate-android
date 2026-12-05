@@ -13,7 +13,7 @@ import kotlin.math.min
  * so the renderer never paints over it.
  */
 object IconTrim {
-    fun trim(bmp: Bitmap, text: String, box: Rect): Pair<String, Rect>? {
+    fun trim(bmp: Bitmap, text: String, box: Rect, pixelsOnly: Boolean = false): Pair<String, Rect>? {
         val h = box.height()
         if (h < 6 || box.width() < h * 2) return text to box
         val bg = borderColor(bmp, box)
@@ -29,9 +29,11 @@ object IconTrim {
             var end = start; while (end + 1 < busy.size && busy[end + 1]) end++
             var gapEnd = end + 1; while (gapEnd < busy.size && !busy[gapEnd]) gapEnd++
             val blobW = end - start + 1; val gap = gapEnd - end - 1
-            val stray = strayHead(s)
+            val stray = !pixelsOnly && strayHead(s)
             val maxW = h * when { stray -> 2.2f; gap >= h * 0.5f -> 2.0f; else -> 1.3f }
             if (gapEnd >= busy.size || blobW > maxW) return@run
+            // Unreadable script: a short first word (Korean "울", Thai "ใน") is text, not an icon, unless far apart.
+            if (pixelsOnly && gap < h * 0.8f) return@run
             if (gap >= h * 0.4f || (stray && gap >= h * 0.15f)) {
                 out.left = l + gapEnd; if (stray) s = dropHead(s)
             }
@@ -43,15 +45,17 @@ object IconTrim {
             var gapStart = start - 1; while (gapStart >= 0 && !busy[gapStart]) gapStart--
             val blobW = lastBusy - start + 1; val gap = start - gapStart - 1
             if (gapStart < 0 || l + gapStart < out.left + h || blobW > h * 1.1f) return@run
-            val stray = strayTail(s)
+            val stray = !pixelsOnly && strayTail(s)
             // OCR read the blob as a one-letter word of the text itself ("a", "글", "열"): it is text, keep it.
             val tok = s.trim().substringAfterLast(' ')
+            if (pixelsOnly && gap < h * 0.8f) return@run
             if (!stray && s.trim().contains(' ') && tok.length == 1 && tok[0].isLetter()) return@run
             if (gap >= h * 0.4f || (stray && gap >= h * 0.15f)) {
                 out.right = l + gapStart + 1; if (stray) s = dropTail(s)
             }
         }
         s = s.trim()
+        if (pixelsOnly) return (s.ifEmpty { text }) to out
         if (s.none { it.isLetter() }) return null
         return s to out
     }
