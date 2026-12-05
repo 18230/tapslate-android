@@ -40,6 +40,7 @@ import com.gaoqi.screentranslator.ui.LanguagePicker
 
 class MainActivity : Activity() {
     companion object {
+        private const val SPLASH_MS = 1200L
         const val ACTION_STATE_CHANGED = "com.gaoqi.screentranslator.STATE"
         private const val REQ_PROJECTION = 1
         private const val REQ_NOTIFY = 2
@@ -80,7 +81,7 @@ class MainActivity : Activity() {
         settings = AppSettings(this)
         provider = settings.provider
         styleWindow()
-        setContentView(buildUi())
+        setContentView(buildUi()); holdSplash(savedInstanceState)
         bindProvider()
         val filter = IntentFilter(ACTION_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -99,6 +100,22 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     /** Android 13+: the launch splash uses the in-app Light/Dark choice from the next launch on. */
+    /** Holds the launch splash for about 1.2 s (cold start only), then fades it out. */
+    private fun holdSplash(saved: Bundle?) {
+        if (saved != null) return
+        val start = android.os.SystemClock.uptimeMillis()
+        val content = findViewById<View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (android.os.SystemClock.uptimeMillis() - start < SPLASH_MS) { content.postInvalidateDelayed(50); return false }
+                content.viewTreeObserver.removeOnPreDrawListener(this); return true
+            }
+        })
+        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { v ->
+            v.animate().alpha(0f).setDuration(220).withEndAction { v.remove() }.start()
+        }
+    }
+
     private fun applySplashTheme() {
         if (Build.VERSION.SDK_INT >= 33) runCatching { splashScreen.setSplashScreenTheme(Design.themeRes(this) ?: 0) }
     }
