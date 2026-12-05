@@ -83,6 +83,8 @@ class CaptureService : Service() {
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
         settings = AppSettings(this)
+        com.gaoqi.screentranslator.ui.Design.update(this)
+        com.gaoqi.screentranslator.ui.Design.listeners.add(themeListener)
         thread = HandlerThread("capture").apply { start() }
     }
 
@@ -364,6 +366,7 @@ class CaptureService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        com.gaoqi.screentranslator.ui.Design.update(this) // system light/dark switch
         grabber?.refreshSize()
         dismissResult()
         if (selection != null) { cancel?.cancel(); finishCapture(null) }
@@ -371,6 +374,8 @@ class CaptureService : Service() {
     }
 
     // ---------- lifecycle ----------
+
+    private val themeListener: () -> Unit = { main.post { bubble?.invalidate() } }
 
     private fun endSession() {
         cancel?.cancel(); cancel = null
@@ -384,6 +389,7 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        com.gaoqi.screentranslator.ui.Design.listeners.remove(themeListener)
         endSession()
         worker.shutdownNow()
         thread.quitSafely()

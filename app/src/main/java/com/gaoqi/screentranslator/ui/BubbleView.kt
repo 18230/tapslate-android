@@ -49,6 +49,8 @@ class BubbleView(
     init { setLayerType(LAYER_TYPE_SOFTWARE, null); contentDescription = context.getString(com.gaoqi.screentranslator.R.string.bubble_desc) }
 
     override fun onDraw(c: Canvas) {
+        // Read the palette on every draw so the bubble follows light/dark changes.
+        disc.color = Design.BUBBLE; markPaint.color = Design.ACCENT; cross.color = Design.ACCENT
         val cx = width / 2f; val cy = height / 2f
         val r = width / 2f - context.dp(7f)
         val scale = if (isPressed) 0.94f else 1f

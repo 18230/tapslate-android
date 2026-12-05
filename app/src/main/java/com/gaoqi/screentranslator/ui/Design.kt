@@ -23,8 +23,13 @@ object Design {
 
     fun update(c: Context) {
         val system = (c.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val was = night
         night = when (theme(c)) { "light" -> false; "dark" -> true; else -> system }
+        if (was != night) listeners.toList().forEach { it() }
     }
+
+    /** Called when the palette flips, so long-lived overlays (the bubble) can redraw. */
+    val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
 
     private fun pick(day: Long, dark: Long) = (if (night) dark else day).toInt()
 
