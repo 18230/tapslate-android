@@ -97,4 +97,6 @@
     <string name="paste">Coller</string>
     <string name="show_key">Afficher la clé</string>
     <string name="hide_key">Masquer la clé</string>
+    <string name="lang_no_match">Aucune langue ne correspond à « %1$s ».\nVérifiez l\'orthographe ou essayez un autre nom.</string>
+    <string name="lang_clear">Effacer</string>
 </resources>

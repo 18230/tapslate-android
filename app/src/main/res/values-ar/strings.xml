@@ -97,4 +97,6 @@
     <string name="paste">لصق</string>
     <string name="show_key">إظهار المفتاح</string>
     <string name="hide_key">إخفاء المفتاح</string>
+    <string name="lang_no_match">لا توجد لغة تطابق «%1$s».\nتحقق من الإملاء أو جرّب اسمًا آخر.</string>
+    <string name="lang_clear">مسح</string>
 </resources>

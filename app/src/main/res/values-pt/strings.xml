@@ -97,4 +97,6 @@
     <string name="paste">Colar</string>
     <string name="show_key">Mostrar chave</string>
     <string name="hide_key">Ocultar chave</string>
+    <string name="lang_no_match">Nenhum idioma corresponde a “%1$s”.\nVerifique a grafia ou tente outro nome.</string>
+    <string name="lang_clear">Limpar</string>
 </resources>

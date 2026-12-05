@@ -97,4 +97,6 @@
     <string name="paste">चिपकाएँ</string>
     <string name="show_key">कुंजी दिखाएँ</string>
     <string name="hide_key">कुंजी छिपाएँ</string>
+    <string name="lang_no_match">“%1$s” से कोई भाषा मेल नहीं खाती।\nवर्तनी जाँचें या कोई दूसरा नाम आज़माएँ।</string>
+    <string name="lang_clear">साफ़ करें</string>
 </resources>

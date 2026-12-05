@@ -99,4 +99,6 @@
     <string name="paste">Paste</string>
     <string name="show_key">Show key</string>
     <string name="hide_key">Hide key</string>
+    <string name="lang_no_match">No language matches “%1$s”.\nCheck the spelling or try another name.</string>
+    <string name="lang_clear">Clear</string>
 </resources>

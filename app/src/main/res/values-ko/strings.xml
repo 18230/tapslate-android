@@ -97,4 +97,6 @@
     <string name="paste">붙여넣기</string>
     <string name="show_key">키 표시</string>
     <string name="hide_key">키 숨기기</string>
+    <string name="lang_no_match">‘%1$s’와(과) 일치하는 언어가 없습니다\n철자를 확인하거나 다른 이름으로 검색해 보세요</string>
+    <string name="lang_clear">지우기</string>
 </resources>

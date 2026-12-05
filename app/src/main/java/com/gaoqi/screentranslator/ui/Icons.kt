@@ -115,4 +115,13 @@ object Icons {
         it.addRoundRect(android.graphics.RectF(9f, 3f, 15f, 7f), 1.5f, 1.5f, Path.Direction.CW)
         it.moveTo(9f, 12f); it.lineTo(15f, 12f); it.moveTo(9f, 16f); it.lineTo(13f, 16f)
     }
+
+    fun search(c: Context, color: Int): Drawable = Line(color, c.dp(1.8f), true) {
+        it.addCircle(10.5f, 10.5f, 6f, Path.Direction.CW); it.moveTo(15f, 15f); it.lineTo(20f, 20f)
+    }
+
+    fun clear(c: Context, color: Int): Drawable = Line(color, c.dp(1.7f), false) {
+        it.addCircle(12f, 12f, 8.5f, Path.Direction.CW)
+        it.moveTo(9.2f, 9.2f); it.lineTo(14.8f, 14.8f); it.moveTo(14.8f, 9.2f); it.lineTo(9.2f, 14.8f)
+    }
 }

@@ -97,4 +97,6 @@
     <string name="paste">Einfügen</string>
     <string name="show_key">Schlüssel anzeigen</string>
     <string name="hide_key">Schlüssel ausblenden</string>
+    <string name="lang_no_match">Keine Sprache passt zu „%1$s“.\nPrüfe die Schreibweise oder versuche einen anderen Namen.</string>
+    <string name="lang_clear">Löschen</string>
 </resources>

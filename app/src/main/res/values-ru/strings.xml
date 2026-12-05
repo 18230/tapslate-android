@@ -97,4 +97,6 @@
     <string name="paste">Вставить</string>
     <string name="show_key">Показать ключ</string>
     <string name="hide_key">Скрыть ключ</string>
+    <string name="lang_no_match">Нет языков по запросу «%1$s».\nПроверьте написание или попробуйте другое название.</string>
+    <string name="lang_clear">Очистить</string>
 </resources>

@@ -97,4 +97,6 @@
     <string name="paste">วาง</string>
     <string name="show_key">แสดงคีย์</string>
     <string name="hide_key">ซ่อนคีย์</string>
+    <string name="lang_no_match">ไม่พบภาษาที่ตรงกับ “%1$s”\nตรวจสอบการสะกดหรือลองชื่ออื่น</string>
+    <string name="lang_clear">ล้าง</string>
 </resources>

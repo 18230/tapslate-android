@@ -97,4 +97,6 @@
     <string name="paste">Yapıştır</string>
     <string name="show_key">Anahtarı göster</string>
     <string name="hide_key">Anahtarı gizle</string>
+    <string name="lang_no_match">“%1$s” ile eşleşen dil yok.\nYazımı kontrol edin veya başka bir ad deneyin.</string>
+    <string name="lang_clear">Temizle</string>
 </resources>

@@ -97,4 +97,6 @@
     <string name="paste">Tempel</string>
     <string name="show_key">Tampilkan kunci</string>
     <string name="hide_key">Sembunyikan kunci</string>
+    <string name="lang_no_match">Tidak ada bahasa yang cocok dengan “%1$s”.\nPeriksa ejaan atau coba nama lain.</string>
+    <string name="lang_clear">Hapus</string>
 </resources>

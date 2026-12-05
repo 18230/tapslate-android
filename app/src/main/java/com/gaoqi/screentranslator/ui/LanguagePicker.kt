@@ -5,15 +5,20 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -65,13 +70,29 @@ object LanguagePicker {
             setPadding(ctx.dpi(22f), ctx.dpi(16f), ctx.dpi(22f), ctx.dpi(12f))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
+        // Search field: magnifier, the typed text, and a clear button once something is typed.
         val search = EditText(ctx).apply {
-            hint = ctx.getString(R.string.lang_search); setHintTextColor(Design.TEXT_3); setTextColor(Design.TEXT); textSize = 15f
+            hint = ctx.getString(R.string.lang_search); setHintTextColor(Design.TEXT_3); setTextColor(Design.TEXT); textSize = 15.5f
             isSingleLine = true; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = Design.rounded(Design.FIELD, ctx.dp(12f)); setPadding(ctx.dpi(14f), 0, ctx.dpi(14f), 0)
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            background = null; setPadding(ctx.dpi(8f), 0, ctx.dpi(4f), 0)
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START; gravity = Gravity.CENTER_VERTICAL or Gravity.START
         }
-        sheet.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dpi(44f)).apply {
+        val clear = ImageView(ctx).apply {
+            setImageDrawable(Icons.clear(ctx, Design.TEXT_3)); visibility = View.GONE
+            contentDescription = ctx.getString(R.string.lang_clear)
+            setPadding(ctx.dpi(10f), ctx.dpi(10f), ctx.dpi(10f), ctx.dpi(10f)); background = Design.ripple(null)
+            setOnClickListener { search.setText("") }
+        }
+        val field = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Design.rounded(Design.FIELD, ctx.dp(12f)); setPaddingRelative(ctx.dpi(12f), 0, ctx.dpi(2f), 0)
+            addView(ImageView(ctx).apply { setImageDrawable(Icons.search(ctx, Design.TEXT_3)) }, LinearLayout.LayoutParams(ctx.dpi(18f), ctx.dpi(18f)))
+            addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            addView(clear, LinearLayout.LayoutParams(ctx.dpi(40f), ctx.dpi(40f)))
+            setOnClickListener { search.requestFocus() }
+        }
+        sheet.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dpi(46f)).apply {
             marginStart = ctx.dpi(18f); marginEnd = ctx.dpi(18f); bottomMargin = ctx.dpi(6f)
         })
 
@@ -84,28 +105,77 @@ object LanguagePicker {
                 (adapter.getItem(pos) as? Row.Item)?.let { onPick(it.lang); dialog.dismiss() }
             }
         }
-        sheet.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Shown instead of the list when nothing matches, repeating what was typed so a typo is obvious.
+        val empty = TextView(ctx).apply {
+            textSize = 14.5f; setTextColor(Design.TEXT_2); gravity = Gravity.CENTER_HORIZONTAL
+            textAlignment = View.TEXT_ALIGNMENT_CENTER; setLineSpacing(ctx.dp(3f), 1f)
+            setPadding(ctx.dpi(28f), ctx.dpi(36f), ctx.dpi(28f), 0); visibility = View.GONE
+        }
+        val listBox = FrameLayout(ctx).apply {
+            addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(empty, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        sheet.addView(listBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { adapter.filter(s?.toString().orEmpty()); list.setSelection(0) }
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString().orEmpty()
+                adapter.filter(q); list.setSelection(0)
+                clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                val none = adapter.count == 0
+                empty.text = if (none) ctx.getString(R.string.lang_no_match, q.trim()) else ""
+                empty.visibility = if (none) View.VISIBLE else View.GONE
+            }
         })
-
-        sheet.setOnApplyWindowInsetsListener { v, insets ->
-            @Suppress("DEPRECATION") val nav = insets.systemWindowInsetBottom
-            list.setPadding(0, 0, 0, ctx.dpi(16f) + nav); insets
+        search.setOnEditorActionListener { v, _, _ ->
+            (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0); true
         }
-        dialog.setContentView(sheet)
+
+        // Full-window host: the sheet sits at the bottom and, when the keyboard opens, rides on top of it and
+        // shrinks so the title and search field always stay in view (instead of the window being pushed up).
+        val maxH = (ctx.resources.displayMetrics.heightPixels * 0.82f).toInt()
+        val host = object : FrameLayout(ctx) {
+            var topInset = 0; var ime = 0
+            override fun onMeasure(w: Int, h: Int) {
+                val lp = sheet.layoutParams as FrameLayout.LayoutParams
+                val avail = MeasureSpec.getSize(h) - topInset - ime - ctx.dpi(12f)
+                lp.height = minOf(maxH, avail).coerceAtLeast(ctx.dpi(200f)); lp.bottomMargin = ime
+                super.onMeasure(w, h)
+            }
+        }
+        sheet.isClickable = true
+        host.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH, Gravity.BOTTOM))
+        host.setOnClickListener { dialog.dismiss() }
+        host.setOnApplyWindowInsetsListener { _, insets ->
+            val nav: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                host.topInset = bars.top; host.ime = insets.getInsets(WindowInsets.Type.ime()).bottom; nav = bars.bottom
+            } else {
+                @Suppress("DEPRECATION") run { host.topInset = insets.systemWindowInsetTop; nav = insets.systemWindowInsetBottom }
+                host.ime = 0
+            }
+            list.setPadding(0, 0, 0, ctx.dpi(16f) + if (host.ime > 0) 0 else nav)
+            host.requestLayout(); insets
+        }
+        dialog.setContentView(host)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val h = (ctx.resources.displayMetrics.heightPixels * 0.82f).toInt()
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, h)
-            setGravity(Gravity.BOTTOM)
-            // Reach the very bottom edge (behind the gesture bar) so nothing shows through under the sheet.
-            addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (Build.VERSION.SDK_INT >= 30) {
+                // Draw edge to edge and size the sheet from the insets ourselves (keyboard included).
+                setDecorFitsSystemWindows(false)
+                attributes = attributes.apply { fitInsetsTypes = 0 }
+                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+            } else {
+                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+            }
+            statusBarColor = Color.TRANSPARENT; navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             setDimAmount(0.4f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setWindowAnimations(android.R.style.Animation_InputMethod)
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
         }
         dialog.show()
         adapter.positionOf(selected).takeIf { it > 3 }?.let { list.setSelection(it - 2) }

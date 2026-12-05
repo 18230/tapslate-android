@@ -97,4 +97,6 @@
     <string name="paste">粘贴</string>
     <string name="show_key">显示密钥</string>
     <string name="hide_key">隐藏密钥</string>
+    <string name="lang_no_match">没有找到“%1$s”\n检查一下拼写，或换个名称试试</string>
+    <string name="lang_clear">清除</string>
 </resources>
