@@ -26,9 +26,10 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
-        buildConfigField("String", "LLM_BASE_URL", llm("baseUrl"))
-        buildConfigField("String", "LLM_API_KEY", llm("apiKey"))
-        buildConfigField("String", "LLM_MODEL", llm("model"))
+        // Release builds carry no LLM endpoint or key: the user enters them in the app's settings.
+        buildConfigField("String", "LLM_BASE_URL", "\"\"")
+        buildConfigField("String", "LLM_API_KEY", "\"\"")
+        buildConfigField("String", "LLM_MODEL", "\"\"")
     }
     signingConfigs {
         if (ksProps.containsKey("storeFile")) create("release") {
@@ -39,6 +40,12 @@ android {
         }
     }
     buildTypes {
+        // Debug builds only: prefill the test endpoint from ~/.screentranslator/llm.properties (never committed).
+        getByName("debug") {
+            buildConfigField("String", "LLM_BASE_URL", llm("baseUrl"))
+            buildConfigField("String", "LLM_API_KEY", llm("apiKey"))
+            buildConfigField("String", "LLM_MODEL", llm("model"))
+        }
         release {
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
