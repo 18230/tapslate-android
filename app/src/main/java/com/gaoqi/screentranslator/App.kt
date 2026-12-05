@@ -13,6 +13,8 @@ class App : Application() {
         fun str(id: Int, vararg args: Any): String = ctx.getString(id, *args)
     }
 
+    override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLocale.wrap(base)) }
+
     override fun onCreate() {
         super.onCreate()
         ctx = this

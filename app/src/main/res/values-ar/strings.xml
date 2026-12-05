@@ -88,4 +88,10 @@
     <string name="lang_search">البحث عن اللغات</string>
     <string name="lang_suggested">المقترحة</string>
     <string name="lang_all">كل اللغات</string>
+    <string name="section_general">عام</string>
+    <string name="appearance">المظهر</string>
+    <string name="theme_system">افتراضي النظام</string>
+    <string name="theme_light">فاتح</string>
+    <string name="theme_dark">داكن</string>
+    <string name="app_language">لغة التطبيق</string>
 </resources>

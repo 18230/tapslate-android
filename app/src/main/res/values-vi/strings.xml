@@ -88,4 +88,10 @@
     <string name="lang_search">Tìm ngôn ngữ</string>
     <string name="lang_suggested">Gợi ý</string>
     <string name="lang_all">Tất cả ngôn ngữ</string>
+    <string name="section_general">Chung</string>
+    <string name="appearance">Giao diện</string>
+    <string name="theme_system">Theo hệ thống</string>
+    <string name="theme_light">Sáng</string>
+    <string name="theme_dark">Tối</string>
+    <string name="app_language">Ngôn ngữ ứng dụng</string>
 </resources>

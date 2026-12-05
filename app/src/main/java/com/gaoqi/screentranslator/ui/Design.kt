@@ -13,8 +13,17 @@ object Design {
     @Volatile var night = false
         private set
 
+    /** "system", "light" or "dark", chosen in the app's settings. */
+    fun theme(c: Context): String = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", "system")!!
+
+    fun setTheme(c: Context, mode: String) {
+        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("theme", mode).apply()
+        update(c)
+    }
+
     fun update(c: Context) {
-        night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val system = (c.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        night = when (theme(c)) { "light" -> false; "dark" -> true; else -> system }
     }
 
     private fun pick(day: Long, dark: Long) = (if (night) dark else day).toInt()

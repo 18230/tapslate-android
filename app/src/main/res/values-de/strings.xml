@@ -88,4 +88,10 @@
     <string name="lang_search">Sprachen suchen</string>
     <string name="lang_suggested">Vorgeschlagen</string>
     <string name="lang_all">Alle Sprachen</string>
+    <string name="section_general">Allgemein</string>
+    <string name="appearance">Darstellung</string>
+    <string name="theme_system">Systemstandard</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="app_language">App-Sprache</string>
 </resources>

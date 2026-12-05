@@ -88,4 +88,10 @@
     <string name="lang_search">भाषाएँ खोजें</string>
     <string name="lang_suggested">सुझाई गई</string>
     <string name="lang_all">सभी भाषाएँ</string>
+    <string name="section_general">सामान्य</string>
+    <string name="appearance">रूप-रंग</string>
+    <string name="theme_system">सिस्टम डिफ़ॉल्ट</string>
+    <string name="theme_light">लाइट</string>
+    <string name="theme_dark">डार्क</string>
+    <string name="app_language">ऐप की भाषा</string>
 </resources>

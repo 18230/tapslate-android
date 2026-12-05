@@ -88,4 +88,10 @@
     <string name="lang_search">Cari bahasa</string>
     <string name="lang_suggested">Disarankan</string>
     <string name="lang_all">Semua bahasa</string>
+    <string name="section_general">Umum</string>
+    <string name="appearance">Tampilan</string>
+    <string name="theme_system">Ikuti sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="app_language">Bahasa aplikasi</string>
 </resources>

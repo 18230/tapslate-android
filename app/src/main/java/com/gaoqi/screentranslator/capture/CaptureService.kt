@@ -44,6 +44,8 @@ import kotlin.math.roundToInt
 
 /** Owns the screen-capture session, the floating bubble, and the select → translate → overlay flow. */
 class CaptureService : Service() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(com.gaoqi.screentranslator.AppLocale.wrap(base)) }
+
     companion object {
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"

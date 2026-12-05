@@ -88,4 +88,10 @@
     <string name="lang_search">ค้นหาภาษา</string>
     <string name="lang_suggested">แนะนำ</string>
     <string name="lang_all">ทุกภาษา</string>
+    <string name="section_general">ทั่วไป</string>
+    <string name="appearance">รูปลักษณ์</string>
+    <string name="theme_system">ค่าเริ่มต้นของระบบ</string>
+    <string name="theme_light">สว่าง</string>
+    <string name="theme_dark">มืด</string>
+    <string name="app_language">ภาษาของแอป</string>
 </resources>

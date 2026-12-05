@@ -88,4 +88,10 @@
     <string name="lang_search">言語を検索</string>
     <string name="lang_suggested">おすすめ</string>
     <string name="lang_all">すべての言語</string>
+    <string name="section_general">一般</string>
+    <string name="appearance">外観</string>
+    <string name="theme_system">システム設定に従う</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="app_language">アプリの言語</string>
 </resources>

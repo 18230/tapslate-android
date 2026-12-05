@@ -56,6 +56,8 @@ class MainActivity : Activity() {
     private lateinit var providerValue: TextView
     private lateinit var languageValue: TextView
     private lateinit var languageSub: TextView
+    private lateinit var themeValue: TextView
+    private lateinit var appLangValue: TextView
     private lateinit var fieldsBox: LinearLayout
     private lateinit var consoleLink: TextView
     private lateinit var advancedBody: LinearLayout
@@ -67,6 +69,8 @@ class MainActivity : Activity() {
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { refreshStatus() }
     }
+
+    override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLocale.wrap(base)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,6 +181,17 @@ class MainActivity : Activity() {
             })
         }
         root.addView(how)
+
+        // General: appearance and app language.
+        root.addView(sectionTitle(getString(R.string.section_general)))
+        val general = card(padV = 4f)
+        themeValue = TextView(this).apply { textSize = 15f; setTextColor(Design.TEXT_2) }
+        general.addView(row(Icons.contrast(this, Design.TEXT_2), getString(R.string.appearance), themeValue) { pickTheme() })
+        general.addView(divider(inset = 36f))
+        appLangValue = TextView(this).apply { textSize = 15f; setTextColor(Design.TEXT_2); textDirection = View.TEXT_DIRECTION_LOCALE }
+        general.addView(row(Icons.translate(this, Design.TEXT_2), getString(R.string.app_language), appLangValue) { pickAppLanguage() })
+        root.addView(general)
+        bindGeneral()
 
         // Advanced: translation service and its settings, collapsed by default.
         root.addView(View(this), LinearLayout.LayoutParams(1, dpi(14f)))
@@ -307,7 +322,7 @@ class MainActivity : Activity() {
         languageValue.text = l.label
         val loc = LanguagePicker.localizedName(code)
         languageSub.text = loc
-        languageSub.visibility = if (loc.equals(l.label, ignoreCase = true)) View.GONE else View.VISIBLE
+        languageSub.visibility = if (LanguagePicker.redundant(code, l.label, loc)) View.GONE else View.VISIBLE
     }
 
     private fun saveConfig() {
@@ -323,6 +338,50 @@ class MainActivity : Activity() {
                 provider = all[which]; settings.providerId = provider.id
                 bindProvider(); refreshStatus(); d.dismiss()
             }.show()
+    }
+
+    private val themes = listOf("system" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
+
+    private fun appLangLabel(tag: String): String = when (tag) {
+        "" -> getString(R.string.theme_system)
+        "pt" -> "Português"
+        else -> com.gaoqi.screentranslator.translate.llm.LlmLanguages.all.firstOrNull { it.code == tag }?.label
+            ?: java.util.Locale.forLanguageTag(tag).let { it.getDisplayName(it) }
+    }
+
+    /** Redraws the screen with the current palette (theme switch takes effect at once). */
+    private fun rebuild() {
+        styleWindow()
+        setContentView(buildUi())
+        bindProvider(); refreshStatus()
+    }
+
+    private fun bindGeneral() {
+        themeValue.text = getString(themes.first { it.first == Design.theme(this) }.second)
+        appLangValue.text = appLangLabel(AppLocale.current(this))
+    }
+
+    private fun pickTheme() {
+        val cur = themes.indexOfFirst { it.first == Design.theme(this) }
+        dialog().setTitle(R.string.appearance)
+            .setSingleChoiceItems(themes.map { getString(it.second) }.toTypedArray(), cur) { d, which ->
+                d.dismiss()
+                if (which == cur) return@setSingleChoiceItems
+                saveConfig()
+                Design.setTheme(this, themes[which].first)
+                rebuild()
+            }.show()
+    }
+
+    private fun pickAppLanguage() {
+        val opts = listOf(com.gaoqi.screentranslator.translate.Language("", getString(R.string.theme_system))) +
+            AppLocale.tags.map { com.gaoqi.screentranslator.translate.Language(it, appLangLabel(it)) }
+        LanguagePicker.show(this, opts, AppLocale.current(this), getString(R.string.app_language), suggested = false) { l ->
+            if (l.code == AppLocale.current(this)) return@show
+            saveConfig()
+            AppLocale.set(this, l.code)
+            if (Build.VERSION.SDK_INT < 33) recreate() // 13+ recreates by itself
+        }
     }
 
     private fun pickLanguage() {

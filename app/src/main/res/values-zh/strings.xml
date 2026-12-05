@@ -88,4 +88,10 @@
     <string name="lang_search">搜索语言</string>
     <string name="lang_suggested">常用</string>
     <string name="lang_all">全部语言</string>
+    <string name="section_general">通用</string>
+    <string name="appearance">外观</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="app_language">App 语言</string>
 </resources>

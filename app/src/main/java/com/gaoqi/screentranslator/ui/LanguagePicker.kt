@@ -33,17 +33,22 @@ object LanguagePicker {
 
     /** Name of [code] in the current app language ("阿拉伯语", "Arabic"). */
     fun localizedName(code: String): String {
+        if (code.isEmpty()) return ""
         val ui = Locale.getDefault()
         val loc = Locale.forLanguageTag(code)
         val name = when (code) {
-            "zh-Hans" -> Locale.SIMPLIFIED_CHINESE.getDisplayName(ui)
-            "zh-Hant" -> Locale.TRADITIONAL_CHINESE.getDisplayName(ui)
-            else -> loc.getDisplayName(ui)
+            else -> loc.getDisplayName(ui) // zh-Hans → "中文 (简体)" / "Chinese (Simplified)"
         }
         return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(ui) else it.toString() }
     }
 
-    fun show(ctx: Context, langs: List<Language>, selected: String, onPick: (Language) -> Unit) {
+    /** No subtitle when it adds nothing: same text, or the row is in the app's own language. */
+    fun redundant(code: String, label: String, localized: String) =
+        localized.isBlank() || localized.equals(label, ignoreCase = true) ||
+            code.substringBefore('-') == Locale.getDefault().language
+
+    fun show(ctx: Context, langs: List<Language>, selected: String, title: String = ctx.getString(R.string.lang_target),
+             suggested: Boolean = true, onPick: (Language) -> Unit) {
         val dialog = Dialog(ctx)
         val sheet = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -56,7 +61,7 @@ object LanguagePicker {
         sheet.addView(View(ctx).apply { background = Design.rounded(Design.LINE, ctx.dp(2f)) },
             LinearLayout.LayoutParams(ctx.dpi(36f), ctx.dpi(4f)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ctx.dpi(10f) })
         sheet.addView(TextView(ctx).apply {
-            text = ctx.getString(R.string.lang_target); textSize = 19f; setTextColor(Design.TEXT); typeface = Design.BOLD
+            text = title; textSize = 19f; setTextColor(Design.TEXT); typeface = Design.BOLD
             setPadding(ctx.dpi(22f), ctx.dpi(16f), ctx.dpi(22f), ctx.dpi(12f))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
@@ -70,7 +75,7 @@ object LanguagePicker {
             marginStart = ctx.dpi(18f); marginEnd = ctx.dpi(18f); bottomMargin = ctx.dpi(6f)
         })
 
-        val adapter = Adapter(ctx, langs, selected)
+        val adapter = Adapter(ctx, langs, selected, suggested)
         val list = ListView(ctx).apply {
             divider = null; selector = ColorDrawable(Color.TRANSPARENT); isVerticalScrollBarEnabled = false
             setPadding(0, 0, 0, ctx.dpi(16f)); clipToPadding = false
@@ -111,7 +116,7 @@ object LanguagePicker {
         class Item(val lang: Language, val localized: String) : Row()
     }
 
-    private class Adapter(val ctx: Context, langs: List<Language>, val selected: String) : BaseAdapter() {
+    private class Adapter(val ctx: Context, langs: List<Language>, val selected: String, val suggested: Boolean) : BaseAdapter() {
         private val items = langs.map { Row.Item(it, localizedName(it.code)) }
         private var rows: List<Row> = emptyList()
 
@@ -119,7 +124,8 @@ object LanguagePicker {
 
         fun filter(q: String) {
             val query = q.trim().lowercase()
-            rows = if (query.isEmpty()) {
+            rows = if (query.isEmpty() && !suggested) items
+            else if (query.isEmpty()) {
                 // Suggested: the current choice, the phone's language and English, then everything.
                 val sys = Locale.getDefault().language
                 val sug = items.filter { it.lang.code == selected || it.lang.code.substringBefore('-') == sys || it.lang.code == "en" }
@@ -155,7 +161,7 @@ object LanguagePicker {
                 (texts.getChildAt(0) as TextView).apply { text = r.lang.label; setTextColor(if (on) Design.ACCENT else Design.TEXT) }
                 (texts.getChildAt(1) as TextView).apply {
                     text = r.localized
-                    visibility = if (r.localized.equals(r.lang.label, ignoreCase = true)) View.GONE else View.VISIBLE
+                    visibility = if (redundant(r.lang.code, r.lang.label, r.localized)) View.GONE else View.VISIBLE
                 }
                 v.getChildAt(1).visibility = if (on) View.VISIBLE else View.INVISIBLE
                 v
