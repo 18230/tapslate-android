@@ -38,7 +38,6 @@ import com.gaoqi.screentranslator.ui.BubbleView
 import com.gaoqi.screentranslator.ui.Design.dpi
 import com.gaoqi.screentranslator.ui.ResultView
 import com.gaoqi.screentranslator.ui.ScanView
-import com.gaoqi.screentranslator.ui.SelectionView
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -217,59 +216,6 @@ class CaptureService : Service() {
                 if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             if (Build.VERSION.SDK_INT >= 30) setFitInsetsTypes(0)
-        }
-    }
-
-    private fun showSelection(frame: Bitmap) {
-        lateinit var view: SelectionView
-        view = SelectionView(this, frame,
-            onSelected = { rect -> translate(view, frame, rect) },
-            onCancel = { cancel?.cancel(); finishCapture(frame) },
-        )
-        wm.addView(view, fullScreenParams(focusable = true))
-        selection = view
-    }
-
-    private fun translate(view: SelectionView, frame: Bitmap, viewRect: RectF) {
-        // Map view coordinates → frame pixels (view normally covers the whole screen 1:1).
-        val loc = IntArray(2).also { view.getLocationOnScreen(it) }
-        val screen = screenSize()
-        val sx = frame.width.toFloat() / screen.x; val sy = frame.height.toFloat() / screen.y
-        val screenRect = RectF(viewRect).apply { offset(loc[0].toFloat(), loc[1].toFloat()) }
-        val px = Rect(
-            (screenRect.left * sx).roundToInt(), (screenRect.top * sy).roundToInt(),
-            (screenRect.right * sx).roundToInt(), (screenRect.bottom * sy).roundToInt(),
-        )
-        if (!px.intersect(0, 0, frame.width, frame.height)) { finishCapture(frame); return }
-        val crop = Bitmap.createBitmap(frame, px.left, px.top, px.width(), px.height())
-        val provider = settings.provider
-        val config = settings.config(provider)
-        val target = settings.target(provider)
-        val token = CancelToken().also { cancel = it }
-        view.translating = true
-        worker.execute {
-            val outcome = runCatching {
-                val prepared = ImagePipeline.prepare(crop, provider.constraints, token)
-                prepared.removePadding(provider.translate(prepared, target, config, token))
-            }
-            main.post {
-                if (token.isCancelled) return@post
-                cancel = null
-                outcome.onSuccess { translated ->
-                    finishCapture(frame)
-                    showResult(translated, crop, screenRect)
-                }.onFailure { e ->
-                    view.translating = false
-                    val msg = when (e) {
-                        is TranslateException -> e.message
-                        is CancelledException -> null
-                        is OutOfMemoryError -> getString(R.string.out_of_memory)
-                        else -> getString(R.string.translate_failed, e.javaClass.simpleName)
-                    }
-                    finishCapture(frame)
-                    msg?.let { toast(it) }
-                }
-            }
         }
     }
 
