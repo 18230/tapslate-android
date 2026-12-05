@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLocale.wrap(base)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Design.themeRes(this)?.let { setTheme(it) }
+        applySplashTheme()
         super.onCreate(savedInstanceState)
         Design.update(this)
         settings = AppSettings(this)
@@ -96,6 +98,11 @@ class MainActivity : Activity() {
     override fun onPause() { saveConfig(); super.onPause() }
 
     @Suppress("DEPRECATION")
+    /** Android 13+: the launch splash uses the in-app Light/Dark choice from the next launch on. */
+    private fun applySplashTheme() {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { splashScreen.setSplashScreenTheme(Design.themeRes(this) ?: 0) }
+    }
+
     private fun styleWindow() {
         window.decorView.setBackgroundColor(Design.BG)
         if (Build.VERSION.SDK_INT >= 30) {
@@ -111,9 +118,18 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(Design.BG); clipToPadding = false; isVerticalScrollBarEnabled = false }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPaddingRelative(dpi(18f), 0, dpi(18f), dpi(28f)) }
         scroll.addView(root)
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
-            @Suppress("DEPRECATION")
-            v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom); insets
+        // Opaque strip behind the status bar, so scrolled content never runs under the clock and icons.
+        val scrim = View(this).apply { setBackgroundColor(Design.BG) }
+        val frame = android.widget.FrameLayout(this).apply {
+            addView(scroll, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(scrim, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
+        }
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION") val top = insets.systemWindowInsetTop
+            @Suppress("DEPRECATION") val bottom = insets.systemWindowInsetBottom
+            scroll.setPadding(0, top, 0, bottom)
+            scrim.layoutParams = scrim.layoutParams.apply { height = top }
+            insets
         }
 
         // Header: app icon, name, one-line promise.
@@ -231,7 +247,7 @@ class MainActivity : Activity() {
         root.addView(text(getString(R.string.version, packageManager.getPackageInfo(packageName, 0).versionName ?: ""), 12f, Design.TEXT_3).apply {
             gravity = Gravity.CENTER; setPadding(0, dpi(18f), 0, 0)
         })
-        return scroll
+        return frame
     }
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
@@ -408,6 +424,8 @@ class MainActivity : Activity() {
                 if (which == cur) return@setSingleChoiceItems
                 saveConfig()
                 Design.setTheme(this, themes[which].first)
+                Design.themeRes(this)?.let { setTheme(it) }
+                applySplashTheme()
                 rebuild()
             }.show()
     }

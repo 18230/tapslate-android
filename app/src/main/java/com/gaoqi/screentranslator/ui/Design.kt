@@ -21,6 +21,13 @@ object Design {
         update(c)
     }
 
+    /** Window theme for the in-app choice; null = follow the system (AppTheme + values-night). */
+    fun themeRes(c: Context): Int? = when (theme(c)) {
+        "light" -> com.gaoqi.screentranslator.R.style.AppTheme_Light
+        "dark" -> com.gaoqi.screentranslator.R.style.AppTheme_Dark
+        else -> null
+    }
+
     fun update(c: Context) {
         val system = (c.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val was = night
