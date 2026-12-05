@@ -33,9 +33,12 @@ object OcrEngine {
         val lines = PaddleOcr.recognize(bmp, cancel)
         debug.append(PaddleOcr.lastTiming).append('\n')
         val out = ArrayList<OcrLine>()
+        val medH = lines.map { it.box.height() }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         lines.forEachIndexed { i, l ->
             var t = l.text.trim(); var box = Rect(l.box)
             if (t.isEmpty()) return@forEachIndexed
+            // A tone mark or vowel sign the detector boxed on its own (Thai, Devanagari): not a line of text.
+            if (t.length <= 2 && box.height() < medH * 0.55f && box.width() < medH) return@forEachIndexed
             // A list marker ("2.▲", "•") stays on screen untouched; only the item text is translated.
             PADDLE_MARK.find(t)?.let { m ->
                 val rest = t.substring(m.value.length).trim()

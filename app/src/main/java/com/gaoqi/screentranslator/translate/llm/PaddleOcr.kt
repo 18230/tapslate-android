@@ -92,9 +92,14 @@ object PaddleOcr {
             if (best != null) lastScript = best
             if (best != null) {
                 picked = best
-                val r = rec(bmp, bad.map { boxes[it] }, best)
-                bad.forEachIndexed { k, i ->
-                    if (quality(r[k].first, r[k].second, boxes[i]) > quality(out[i].text, out[i].score, boxes[i])) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
+                // Every line is re-read, not only the ones that look broken: the main model reads Thai or
+                // Devanagari as plausible Latin ("salnswn"), which no symbol check catches. Lines of digits
+                // and punctuation read the same in any model.
+                val cand = out.indices.filter { i -> out[i].text.any { it.isLetter() } || i in bad }
+                val r = rec(bmp, cand.map { boxes[it] }, best)
+                cand.forEachIndexed { k, i ->
+                    val qs = quality(r[k].first, r[k].second, boxes[i]); val qm = quality(out[i].text, out[i].score, boxes[i])
+                    if (qs > qm + (if (i in bad) 0.0 else 0.03)) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
                 }
             }
         }

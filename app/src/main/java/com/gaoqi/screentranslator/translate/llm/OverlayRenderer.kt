@@ -52,6 +52,8 @@ object OverlayRenderer {
         t.any { it in '\u0E00'..'\u0E7F' } -> "กนบ"
         t.any { it in '\u0400'..'\u04FF' } -> "аон"
         t.any { it in '\u0370'..'\u03FF' } -> "αον"
+        // Devanagari: the body between the head stroke and the baseline; vowel signs above and below vary per row.
+        t.any { it in '\u0900'..'\u097F' } -> "कनब"
         else -> null
     }
 
@@ -221,7 +223,7 @@ object OverlayRenderer {
         // same size: Chinese -> English and English -> Chinese keep the visual weight of the original UI.
         val ref = Rect(); val sample = refGlyph(p.readText ?: p.text)
         paint.getTextBounds(sample, 0, sample.length, ref)
-        val sampleCore = p.readText?.let { coreSample(it) }
+        val sampleCore = coreSample(p.readText ?: p.text)
         val base0 = if (sampleCore != null) {
             // Marks above/below change a Thai row's height a lot; its core band does not.
             val cores = p.lines.map { coreHeight(src, it.box, bg) }.filter { it > 0 }.sorted()
