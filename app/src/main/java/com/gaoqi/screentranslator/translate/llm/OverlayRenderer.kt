@@ -63,14 +63,28 @@ object OverlayRenderer {
         // Right-to-left source translated into a left-to-right language: each paragraph reflows from the left edge
         // of its text column (the leftmost line of the RTL paragraphs that share its right edge nearby), the way a
         // native left-to-right page would set it; vertical positions and gaps stay as they were.
-        paras.forEachIndexed { i, p ->
-            p.reflowLeft = null
+        paras.forEach { it.reflowLeft = null }
+        val flow = paras.indices.filter { i ->
             val t = translations.getOrNull(i).orEmpty()
-            if (!LayoutGrouper.isRtl(p.readText ?: p.text) || t.isBlank() || LayoutGrouper.isRtl(t)) return@forEachIndexed
-            val h = p.lineHeight
-            val col = paras.filter { q -> LayoutGrouper.isRtl(q.readText ?: q.text) && abs(q.box.right - p.box.right) <= h * 3 && abs(q.box.centerY() - p.box.centerY()) < h * 20 }
-            val left = col.minOf { it.box.left }
-            if (left < p.box.left - h) p.reflowLeft = left
+            LayoutGrouper.isRtl(paras[i].readText ?: paras[i].text) && t.isNotBlank() && !LayoutGrouper.isRtl(t)
+        }
+        // A text column = RTL paragraphs chained by a shared right edge and nearby vertical position; every
+        // paragraph in it starts from the column's one left edge, so the reflowed paragraphs line up exactly.
+        val seen = HashSet<Int>()
+        for (start in flow) {
+            if (!seen.add(start)) continue
+            val col = mutableListOf(start); var k = 0
+            while (k < col.size) {
+                val p = paras[col[k++]]; val h = p.lineHeight
+                for (j in flow) if (j !in seen) {
+                    val q = paras[j]
+                    if (abs(q.box.right - p.box.right) <= h * 3 && (q.box.top - p.box.bottom < h * 4 && p.box.top - q.box.bottom < h * 4)) { seen += j; col += j }
+                }
+            }
+            val left = col.minOf { paras[it].box.left }
+            // A lone short line (a label, a button) keeps its own placement; columns and paragraphs reflow.
+            if (col.size == 1 && paras[start].lines.size < 2) continue
+            col.forEach { paras[it].reflowLeft = left }
         }
         val metrics = paras.map { measure(src, it) }
         val fgs = paras.map { foreground(src, it, background(src, RectF(it.box)).first) }

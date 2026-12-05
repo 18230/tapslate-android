@@ -44,7 +44,7 @@ object LlmOverlayProvider : ImageTranslationProvider {
         val raw0 = LlmClient.translate(paras.map { it.text }, targetCode, config, cancel, vision)
         // Chevrons, dots and arrows the model copied from the strip are UI chrome, not text: drop them.
         val chrome = Regex("^[\\s>›»•●·→<‹«]+|[\\s>›»•●·→<‹«]+$")
-        val translations = if (vision == null) raw0 else raw0.map { it.replace(chrome, "") }
+        val translations = if (vision == null) raw0 else fixDollar(raw0.map { it.replace(chrome, "") }, paras.map { it.text })
         OverlayRenderer.errors.clear()
         // What the model read decides the source script (glyph size reference) on unreadable screens.
         if (vision != null) paras.forEachIndexed { i, p -> LlmClient.lastSources.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { p.readText = it } }
@@ -53,5 +53,19 @@ object LlmOverlayProvider : ImageTranslationProvider {
         return OverlayRenderer.render(src, paras, translations).also {
             if (BuildConfig.DEBUG) lastDebug += "\n---\n" + OcrEngine.debug + OverlayRenderer.errors.joinToString("\n")
         }
+    }
+
+    /**
+     * Small strips sometimes show "$" as "S": "$BTC" comes back as "SBTC". An upper-case word that is "S" plus a
+     * word standing on its own elsewhere on the screen ("BTC") is that word with a dollar sign, unless "S…" itself
+     * also stands on its own somewhere (then it is a real word).
+     */
+    private fun fixDollar(ts: List<String>, ocr: List<String>): List<String> {
+        val word = Regex("(?<![A-Za-z$])[A-Z][A-Z0-9]{1,9}(?![A-Za-z0-9])")
+        fun words(l: List<String>) = l.flatMap { t -> word.findAll(t).map { it.value }.toList() }.toSet()
+        val ocrWords = words(ocr)
+        val all = words(ocr + ts + LlmClient.lastSources)
+        val bad = Regex("(?<![A-Za-z$])S([A-Z][A-Z0-9]{1,9})(?![A-Za-z0-9])")
+        return ts.map { t -> bad.replace(t) { m -> if (m.groupValues[1] in all && m.value !in ocrWords) "$" + m.groupValues[1] else m.value } }
     }
 }
