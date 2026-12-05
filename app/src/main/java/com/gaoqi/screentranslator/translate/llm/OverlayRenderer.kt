@@ -68,9 +68,9 @@ object OverlayRenderer {
         // marks whole lists bold: weight is always judged against the screen's own typical text when there is enough of it.
         inkMedian = if (paras.size >= 4 || paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
         val norm = harmonizedLineHeights(metrics.map { it.first }, paras, inkColors)
-        fun planOf(i: Int, cap: Float): Plan? {
+        fun planOf(i: Int, cap: Float, floor: Float = 0f): Plan? {
             val t = translations.getOrNull(i)?.trim().orEmpty()
-            return if (t.isEmpty() || t.none { it.isLetter() } || same(t, paras[i].text) || same(t, paras[i].readText.orEmpty())) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
+            return if (t.isEmpty() || t.none { it.isLetter() } || same(t, paras[i].text) || same(t, paras[i].readText.orEmpty())) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap, floor) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
         }
         val first = paras.indices.map { planOf(it, Float.MAX_VALUE) }
         // Same style on screen (same line height, same text colour) -> same size after translation: a paragraph
@@ -81,11 +81,32 @@ object OverlayRenderer {
             val sizes = paras.indices.filter { key[it] == k }.mapNotNull { first[it]?.size }.sorted()
             if (sizes.size >= 3) caps[k] = sizes[sizes.size / 2] * 1.03f
         }
-        val plans = paras.indices.mapNotNull { i ->
-            val p0 = first[i] ?: return@mapNotNull null
+        val second = paras.indices.map { i ->
+            val p0 = first[i] ?: return@map null
             val cap = caps[key[i]]
             // Far above the group's size it is a heading that merely shares the snapped line height: keep it.
             if (cap != null && p0.size > cap && p0.size < cap * 1.4f) planOf(i, cap) ?: p0 else p0
+        }
+        // Labels of one table column (left-aligned or centred, one line, same colour, similar height) share one
+        // size: per-row glyph measures (Thai and Devanagari marks, a short word's missing ascenders) scatter it.
+        val col = paras.indices.map { i ->
+            val p = paras[i]; val s = second[i]
+            if (s == null || p.lines.size != 1) emptyList() else paras.indices.filter { j ->
+                val q = paras[j]; second[j] != null && q.lines.size == 1 &&
+                    (abs(q.box.left - p.box.left) <= norm[i] * 0.5f || abs(q.box.exactCenterX() - p.box.exactCenterX()) <= norm[i] * 0.5f) &&
+                    norm[j] in norm[i] / 1.3f..norm[i] * 1.3f && dist(inkColors[i], inkColors[j]) < 60 &&
+                    abs(q.box.centerY() - p.box.centerY()) < norm[i] * 12
+            }
+        }
+        val plans = paras.indices.mapNotNull { i ->
+            val p1 = second[i] ?: return@mapNotNull null
+            val g = col[i]; if (g.size < 3) return@mapNotNull p1
+            val med = g.map { second[it]!!.size }.sorted()[g.size / 2]
+            when {
+                p1.size < med * 0.9f -> planOf(i, med * 1.02f, med)?.takeIf { it.size > p1.size } ?: p1
+                p1.size > med * 1.12f && p1.size < med * 1.5f -> planOf(i, med * 1.02f) ?: p1
+                else -> p1
+            }
         }
         val canvas = Canvas(out)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -205,7 +226,7 @@ object OverlayRenderer {
         return norm(a) == norm(b)
     }
 
-    private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>, cap: Float = Float.MAX_VALUE): Plan {
+    private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>, cap: Float = Float.MAX_VALUE, floor: Float = 0f): Plan {
         val W = src.width; val H = src.height
         val box = p.box
         val lh = max(m.first, 6f)
@@ -232,7 +253,7 @@ object OverlayRenderer {
             val cr = Rect(); paint.getTextBounds(sampleCore, 0, sampleCore.length, cr)
             if (cores.isEmpty() || cr.height() == 0) null else cores[cores.size / 2] * 100f / cr.height()
         } else null
-        val base = (base0 ?: (normLh * 100f / max(1, ref.height()))).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).coerceAtMost(cap)
+        val base = (base0 ?: (normLh * 100f / max(1, ref.height()))).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).let { max(it, floor) }.coerceAtMost(cap)
 
         val pitch = if (visualLines > 1) (box.height() - lh) / (visualLines - 1) else base * 1.3f
         val align0 = alignment(p, W, all)

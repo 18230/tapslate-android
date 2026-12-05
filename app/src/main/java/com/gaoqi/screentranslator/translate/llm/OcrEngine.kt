@@ -33,6 +33,7 @@ object OcrEngine {
         debug.setLength(0)
         val lines = PaddleOcr.recognize(bmp, cancel)
         debug.append(PaddleOcr.lastTiming).append('\n')
+        if (com.gaoqi.screentranslator.BuildConfig.DEBUG) lines.forEach { debug.append("R ").append(it.box.toShortString()).append(' ').append(it.script).append(' ').append("%.2f".format(it.score)).append(" [").append(it.text).append("]\n") }
         val out = ArrayList<OcrLine>()
         val medH = lines.map { it.box.height() }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         lines.forEachIndexed { i, l ->

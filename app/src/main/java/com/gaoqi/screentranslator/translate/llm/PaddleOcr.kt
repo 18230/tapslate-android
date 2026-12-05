@@ -95,7 +95,7 @@ object PaddleOcr {
                 // Every line is re-read, not only the ones that look broken: the main model reads Thai or
                 // Devanagari as plausible Latin ("salnswn"), which no symbol check catches. Lines of digits
                 // and punctuation read the same in any model.
-                val cand = out.indices.filter { i -> out[i].text.any { it.isLetter() } || i in bad }
+                val cand = out.indices.filter { i -> out[i].text.any { it.isLetter() } || i in bad || shortFor(out[i].text, boxes[i]) }
                 val r = rec(bmp, cand.map { boxes[it] }, best)
                 cand.forEachIndexed { k, i ->
                     val qs = quality(r[k].first, r[k].second, boxes[i]); val qm = quality(out[i].text, out[i].score, boxes[i])
@@ -113,6 +113,12 @@ object PaddleOcr {
         if (t.isEmpty()) return l.box.width() > l.box.height() * 2
         val letters = t.count { it.isLetterOrDigit() }
         return l.score < 0.6f || letters < t.length * 0.5f || (l.text.count { it == ' ' } > t.length / 3 && t.length > 4)
+    }
+
+    /** A reading of digits and symbols far too short for its box ("，450" on a full headline): the rest was another script. */
+    private fun shortFor(text: String, box: Rect): Boolean {
+        val chars = text.count { !it.isWhitespace() }
+        return chars < box.width().toDouble() / box.height().coerceAtLeast(1) * 0.6
     }
 
     /** How well a reading looks: its score, discounted for blanks and stray symbols. */
