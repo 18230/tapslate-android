@@ -49,6 +49,12 @@ android {
         release {
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            // Hand-test builds only (gradle -PprefillLlm): prefill the test endpoint. Store builds never set it.
+            if (project.hasProperty("prefillLlm")) {
+                buildConfigField("String", "LLM_BASE_URL", llm("baseUrl"))
+                buildConfigField("String", "LLM_API_KEY", llm("apiKey"))
+                buildConfigField("String", "LLM_MODEL", llm("model"))
+            }
         }
     }
     compileOptions {
