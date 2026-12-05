@@ -33,7 +33,8 @@ object LlmClient {
      * each id to the right text without guessing coordinates.
      */
     fun vision(src: Bitmap, boxes: List<Rect>): Vision {
-        val lineH = 34f; val tagW = 86; val maxW = 1100; val gap = 10
+        // Sized for upload speed: 26 px lines, 900 px wide, grey JPEG q60 (~70 KB a screen) still reads digits and $.
+        val lineH = 26f; val tagW = 66; val maxW = 900; val gap = 7
         val crops = boxes.map { b0 ->
             val pad = (b0.height().coerceAtMost(80) * 0.12f).toInt().coerceAtLeast(2)
             val b = Rect(b0.left - pad, b0.top - pad, b0.right + pad, b0.bottom + pad).apply { intersect(0, 0, src.width, src.height) }
@@ -46,18 +47,19 @@ object LlmClient {
         val total = crops.sumOf { it.third + gap } + gap
         val out = Bitmap.createBitmap(maxW, total.coerceAtMost(6000), Bitmap.Config.RGB_565)
         val c = android.graphics.Canvas(out); c.drawColor(android.graphics.Color.rgb(128, 128, 128))
-        val tag = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 26f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+        val tag = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = 20f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
         val tagBg = android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 0, 0) }
+        val grey = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) }
         var y = gap
         crops.forEachIndexed { i, (b, k, h) ->
             if (y + h > out.height) return@forEachIndexed
             c.drawRect(0f, y.toFloat(), (tagW - 8).toFloat(), (y + h).toFloat(), tagBg)
-            c.drawText("[${i + 1}]", 8f, y + h / 2f + 9f, tag)
-            c.drawBitmap(src, b, android.graphics.RectF(tagW.toFloat(), y.toFloat(), tagW + b.width() * k, y + b.height() * k), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            c.drawText("[${i + 1}]", 8f, y + h / 2f + 7f, tag)
+            c.drawBitmap(src, b, android.graphics.RectF(tagW.toFloat(), y.toFloat(), tagW + b.width() * k, y + b.height() * k), grey)
             y += h + gap
         }
         val bytes = java.io.ByteArrayOutputStream()
-        out.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
+        out.compress(Bitmap.CompressFormat.JPEG, 60, bytes)
         if (BuildConfig.DEBUG) lastVisionJpeg = bytes.toByteArray()
         lastRaw = ""
         return Vision(Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))

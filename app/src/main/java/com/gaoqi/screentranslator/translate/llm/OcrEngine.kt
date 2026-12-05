@@ -54,8 +54,16 @@ object OcrEngine {
             if (!t.any { it.isLetter() }) return@forEachIndexed
             IconTrim.trim(bmp, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, lineBox(bmp, t3, b2), i, l.score, IconTrim.inkColor(bmp, b2)) }
         }
-        return OcrResult(out, false)
+        // Arabic, Thai and Devanagari: the on-device recognisers drop digits and Latin runs or misread marks,
+        // so such screens go to the vision model, which reads each box from the image itself.
+        val texts = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
+        val vis = texts.count { t -> t.count { c -> VISION_SCRIPT.containsMatchIn(c.toString()) } * 2 >= t.count { it.isLetter() }.coerceAtLeast(1) }
+        val garbled = vis >= 2 && vis * 10 >= texts.size * 3
+        if (garbled) debug.append("vision-script lines ").append(vis).append('/').append(texts.size).append('\n')
+        return OcrResult(out, garbled)
     }
+
+    private val VISION_SCRIPT = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\u0E00-\\u0E7F\\u0900-\\u097F]")
 
     private val ICON_HEAD = Regex("^[A-Za-z]\\s+(?=[^\\x00-\\x7F])")
 
