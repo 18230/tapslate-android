@@ -42,7 +42,7 @@ object PaddleOcr {
         val bytes = App.ctx.assets.open("ocr/$name.onnx").use { it.readBytes() }
         val opts = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(cfg("threads")?.toIntOrNull() ?: 2) // XNNPACK crashed in ORT 1.20 on this model (SIGSEGV)
+            setIntraOpNumThreads(if (name == "det") 4 else cfg("threads")?.toIntOrNull() ?: 2) // XNNPACK crashed in ORT 1.20 on this model (SIGSEGV)
         }
         env.createSession(bytes, opts)
     }

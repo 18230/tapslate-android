@@ -6,17 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import com.gaoqi.screentranslator.translate.CancelToken
 import com.gaoqi.screentranslator.translate.TranslateException
-import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
-import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
-import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
@@ -27,152 +16,15 @@ data class OcrLine(val text: String, val box: Rect, val block: Int, val confiden
 class OcrResult(val lines: List<OcrLine>, val garbled: Boolean)
 
 /**
- * On-device OCR with ML Kit's bundled models (offline, free, no Google Play services).
- * The Chinese model reads Chinese + Latin-script languages; Japanese, Korean and Devanagari models run in
- * parallel and take over the regions written in their script. Icons that OCR mistakes for letters
+ * On-device OCR with bundled PaddleOCR models (see [PaddleOcr]). Icons that OCR mistakes for letters
  * (a magnifier read as "Q", a ring read as "(1", a chevron read as ">") are trimmed off each line.
  */
 object OcrEngine {
     val debug = StringBuilder()
-    private val scripts: List<Pair<() -> TextRecognizer, (Char) -> Boolean>> = listOf(
-        { TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()) } to { c: Char -> c in '\u3040'..'\u30FF' },
-        { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) } to { c: Char -> c in '\uAC00'..'\uD7AF' || c in '\u1100'..'\u11FF' || c in '\u3130'..'\u318F' },
-        { TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build()) } to { c: Char -> c in '\u0900'..'\u097F' },
-    )
-
-    /** ML Kit's script models share one native pipeline; a client is created, used and closed one at a time. */
-    private fun run(make: () -> TextRecognizer, image: InputImage): Text? {
-        val client = make()
-        return try { await(client.process(image)) } finally { runCatching { client.close() } }
-    }
-
     fun recognize(bmp: Bitmap, cancel: CancelToken): OcrResult {
         cancel.throwIfCancelled()
-        if (PaddleOcr.available()) return paddle(bmp, cancel)
-        val image = InputImage.fromBitmap(bmp, 0)
-        val first = run({ TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }, image)
-            ?: throw TranslateException(App.str(R.string.err_ocr))
-        debug.setLength(0)
-        val raw = first.textBlocks.flatMap { b -> b.lines.map { it.text } }
-        if (Garble.screenLooksGarbled(raw)) {
-            // Geometry is all we can trust: boxes, trimmed only where pixels show a separate icon.
-            val ocrLines = first.textBlocks.flatMapIndexed { bi, block -> block.lines.mapNotNull { line ->
-                val box = line.boundingBox ?: return@mapNotNull null
-                if (box.width() < box.height() * 1.6f && line.text.trim().length <= 2) null // an icon read as a letter
-                else Triple(line.text.trim(), Rect(box), bi)
-            } }
-            // OCR merges and splits lines of scripts it cannot read (Thai above all): take the text rows from the
-            // pixels of each block instead, keeping OCR's text only as a length hint.
-            val out = ArrayList<OcrLine>()
-            // Text regions: OCR blocks of one column merged across the lines OCR skipped between them.
-            val lh = ocrLines.map { it.second.height() }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
-            val regions = first.textBlocks.mapNotNull { it.boundingBox?.let(::Rect) }.toMutableList()
-            var merged = true
-            while (merged) {
-                merged = false
-                loop@ for (i in regions.indices) for (j in regions.indices) {
-                    if (i == j) continue
-                    val a = regions[i]; val c = regions[j]
-                    val ov = min(a.right, c.right) - max(a.left, c.left)
-                    val gap = max(a.top, c.top) - min(a.bottom, c.bottom)
-                    if (ov > 0.6f * min(a.width(), c.width()) && gap < lh * 2.2f && kotlin.math.abs(a.left - c.left) < lh * 1.5f) {
-                        a.union(c); regions.removeAt(j); merged = true; break@loop
-                    }
-                }
-            }
-            val pending = ArrayList<Triple<Int, List<Rect>, Int>>()
-            for ((ri, reg) in regions.withIndex()) {
-                val mine = ocrLines.filter { Rect.intersects(it.second, reg) }
-                if (mine.isEmpty()) continue
-                // Look a little past the region too: OCR often drops a paragraph's short last line.
-                val ext = Rect(0, reg.top - lh / 2, bmp.width, PixelRows.clearBelow(bmp, reg, reg.bottom + lh * 3, reg.bottom + lh * 5)).apply { intersect(0, 0, bmp.width, bmp.height) }
-                val rows = PixelRows.split(bmp, ext, lh)
-                // Rows of one region share a height (lines without ascenders or tone marks have shorter ink).
-                val hs = rows.map { it.height() }.sorted(); val med = if (hs.isEmpty()) lh else hs[hs.size / 2]
-                for (r in rows) if (r.height() < med && r.height() > med * 0.6f) { val g = med - r.height(); r.top -= g / 2; r.bottom += g - g / 2 }
-                // OCR lines of normal height are trusted as they are (list rows, labels, values); only lines
-                // OCR merged into one tall box are re-cut along the pixel rows inside them.
-                for ((t, box, _) in mine) {
-                    if (box.height() <= lh * 1.45f) {
-                        IconTrim.trim(bmp, t, if (noisy(bmp, box)) Rect(box) else cutLeadingIcon(bmp, extendInk(bmp, Rect(box))), pixelsOnly = true)?.let { (t2, b2) -> out += OcrLine(t2, b2, ri, 0f, IconTrim.inkColor(bmp, b2)) }
-                    } else {
-                        // Skip a possible icon on the left (it makes the ink run taller than the text), then cut rows.
-                        val skip = minOf(box.height(), box.width() / 4)
-                        val own = PixelRows.split(bmp, Rect(box.left + skip, box.top, box.right, box.bottom), lh)
-                        // One text row only: a big title or a label with a tall icon, not lines OCR merged.
-                        if (own.count { it.width() >= it.height() * 1.6f } <= 1) {
-                            val one = own.firstOrNull { it.width() >= it.height() * 1.6f }
-                            val bb = cutLeadingIcon(bmp, extendInk(bmp, Rect(box.left, one?.top ?: box.top, box.right, one?.bottom ?: box.bottom)))
-                            IconTrim.trim(bmp, t, bb, pixelsOnly = true)?.let { (t2, b2) -> out += OcrLine(t2, b2, ri, 0f, IconTrim.inkColor(bmp, b2)) }
-                            continue
-                        }
-                        val inner = own.filter { it.width() >= it.height() * 1.6f }.ifEmpty { rows.filter { it.centerY() in box.top..box.bottom && it.left >= box.left + skip - 4 && it.width() >= it.height() * 1.6f } }
-                        debug.append("tall [$t] ${box.toShortString()} own=${own.joinToString { it.toShortString() }}\n")
-                        if (inner.isEmpty()) { val r = cutLeadingIcon(bmp, Rect(box)); out += OcrLine(t, r, ri, 0f, IconTrim.inkColor(bmp, r)) }
-                        else inner.forEach { r0 -> val r = cutLeadingIcon(bmp, r0); out += OcrLine(t, r, ri, 0f, IconTrim.inkColor(bmp, r)) }
-                    }
-                }
-                pending += Triple(ri, rows, lh)
-            }
-            for ((ri, rows, med) in pending) {
-                debug.append("region $ri rows=").append(rows.joinToString(" ") { it.toShortString() }).append('\n')
-                // Rows OCR missed altogether inside a paragraph (or its short last line): the model reads them from the image.
-                run {
-                    for (r in rows) {
-                        val covered = out.any { val o = min(it.box.bottom, r.bottom) - max(it.box.top, r.top); o > r.height() * 0.4f && min(it.box.right, r.right) - max(it.box.left, r.left) > 0 }
-                        if (covered) continue
-                        // Anything text-shaped OCR skipped (values, short labels): the model reads its strip and
-                        // returns it unchanged when it is an icon or a picture.
-                        if (!noisy(bmp, r) && r.width() >= r.height() * 1.2f && r.height() in (med * 0.6f).toInt()..(med * 1.7f).toInt() &&
-                            out.none { Rect.intersects(it.box, r) }) {
-                            out += OcrLine("?", Rect(r), ri, 0f, IconTrim.inkColor(bmp, r))
-                        }
-                    }
-                }
-            }
-            // Bands OCR found no block in at all (a big title, a search hint): look for text-shaped rows there too.
-            run {
-                val cover = (regions.map { Rect(0, it.top - lh / 2, bmp.width, it.bottom + lh / 2) } + out.map { it.box }).sortedBy { it.top }
-                var y = 0; var added = 0
-                val bands = ArrayList<Rect>()
-                for (c in cover) { if (c.top - y >= lh) bands += Rect(0, y, bmp.width, c.top); y = max(y, c.bottom) }
-                if (bmp.height - y >= lh) bands += Rect(0, y, bmp.width, bmp.height)
-                for (band in bands) {
-                    if (lh <= 0) break
-                    for (r in PixelRows.split(bmp, Rect(band.left, band.top + 2, band.right - 1, band.bottom - 2), 0)) {
-                        if (added >= 12) break
-                        if (r.width() < r.height() * 1.6f || r.height() < lh * 0.6f || r.height() > lh * 3f) continue
-                        if (out.any { Rect.intersects(it.box, r) } || noisy(bmp, r)) continue
-                        val rr = cutLeadingIcon(bmp, Rect(r))
-                        debug.append("band row ${rr.toShortString()}\n")
-                        out += OcrLine("?", rr, 1000 + bands.indexOf(band), 0f, IconTrim.inkColor(bmp, rr)); added++
-                    }
-                }
-            }
-            // Drop a line mostly covered by a bigger one (an OCR line and a pixel row found for the same text).
-            val keep = out.filter { a -> out.none { b -> b !== a && b.box.width() * b.box.height() >= a.box.width() * a.box.height() &&
-                Rect(a.box).let { r -> r.intersect(b.box) && r.width() * r.height() > 0.5f * a.box.width() * a.box.height() } &&
-                (b.box.width() * b.box.height() > a.box.width() * a.box.height() || out.indexOf(b) < out.indexOf(a)) } }
-            return OcrResult(keep, true)
-        }
-        val base = lines(first, 0, bmp).toMutableList()
-        scripts.forEachIndexed { i, (make, isScript) ->
-            cancel.throwIfCancelled()
-            val text = run(make, image) ?: return@forEachIndexed
-            // A script model wins a region only where it is clearly more confident than the main model.
-            val cand = lines(text, (i + 1) * 10_000, bmp)
-            fun pick(share: Float, margin: Float, minChars: Int) = cand.filter { l ->
-                l.text.count(isScript) >= max(minChars, (l.text.count { !it.isWhitespace() } * share).toInt()) &&
-                    base.filter { overlapRatio(it.box, l.box) > 0.4f }.all { b -> l.confidence > b.confidence + margin }
-            }
-            var own = pick(0.5f, 0.08f, 2)
-            // A screen clearly written in this script: trust the script model on its weaker lines too.
-            if (own.size >= 4) own = pick(0.25f, -0.15f, 1)
-            if (own.isEmpty()) return@forEachIndexed
-            base.removeAll { b -> own.any { overlapRatio(it.box, b.box) > 0.4f } }
-            base += own
-        }
-        return OcrResult(base, false)
+        if (!PaddleOcr.available()) throw TranslateException(App.str(R.string.err_ocr))
+        return paddle(bmp, cancel)
     }
 
     /** PaddleOCR path: one line per detected box, icons and list markers trimmed the same way as before. */
@@ -198,9 +50,6 @@ object OcrEngine {
 
     private val PADDLE_MARK = Regex("^(\\d{1,3}[.)]\\s*[\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])\\s*(?=\\p{L})")
 
-    private fun await(task: Task<Text>): Text? =
-        runCatching { Tasks.await(task, 20, TimeUnit.SECONDS) }.getOrNull()
-
     private fun overlapRatio(a: Rect, b: Rect): Float {
         val w = min(a.right, b.right) - max(a.left, b.left)
         val h = min(a.bottom, b.bottom) - max(a.top, b.top)
@@ -208,55 +57,6 @@ object OcrEngine {
         val smaller = min(a.width() * a.height(), b.width() * b.height()).coerceAtLeast(1)
         return w.toFloat() * h / smaller
     }
-
-    private fun lines(result: Text, blockOffset: Int, bmp: Bitmap): List<OcrLine> {
-        val out = ArrayList<OcrLine>()
-        result.textBlocks.forEachIndexed { bi, block ->
-            block.lines.forEach { line -> clean(line, bmp)?.let { (t, box) -> IconTrim.trim(bmp, t, box)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, blockOffset + bi, line.confidence, IconTrim.inkColor(bmp, b2)) } } }
-        }
-        return out
-    }
-
-    /** Drops leading/trailing elements that are really icons, then rebuilds the line's text and box. */
-    private fun clean(line: Text.Line, bmp: Bitmap): Pair<String, Rect>? {
-        val lineBox = line.boundingBox ?: return null
-        val els = line.elements.filter { it.boundingBox != null }.toMutableList()
-        if (els.isEmpty()) return line.text.trim().takeIf { it.isNotEmpty() }?.let { it to Rect(lineBox) }
-        val h = lineBox.height().toFloat()
-        fun gap(a: Text.Element, b: Text.Element) = (b.boundingBox!!.left - a.boundingBox!!.right).toFloat()
-        fun eh(e: Text.Element) = e.boundingBox!!.height().toFloat()
-        fun iconLike(e: Text.Element, neighbour: Text.Element, g: Float): Boolean {
-            val t = e.text
-            if (t.length > 2) return false
-            val textH = eh(neighbour)
-            if (eh(e) > textH * 1.3f && g > 0) return true            // icons are taller than the text beside them
-            if (t.none { it.isLetterOrDigit() }) return g > textH * 0.2f // "(", ">", "›", "•", "⌄"…
-            if (t.any { !it.isLetterOrDigit() }) return g > textH * 0.2f // "(1", "0)"
-            return false
-        }
-        while (els.size > 1 && iconLike(els[0], els[1], gap(els[0], els[1]))) els.removeAt(0)
-        while (els.size > 1 && iconLike(els.last(), els[els.size - 2], gap(els[els.size - 2], els.last()))) els.removeAt(els.size - 1)
-        // List markers ("2.", "▲", "2.▲", "•") are left on screen untouched; only the item text is translated.
-        while (els.size > 1 && LIST_MARK.matches(els[0].text) && els[1].text.any { it.isLetter() }) els.removeAt(0)
-        // A marker glued to the first word ("9.▲CleanYourTV:"): cut at the gap after the marker's pixels.
-        var headCut = -1; var headText: String? = null
-        LIST_HEAD.find(els[0].text)?.let { m ->
-            val e = els[0].boundingBox!!; val rest = els[0].text.substring(m.value.length)
-            if (rest.any { it.isLetter() }) markerEnd(bmp, e, m.value.length.toFloat() / els[0].text.length)?.let { headCut = it; headText = rest }
-        }
-        val box = Rect(els[0].boundingBox!!).apply { els.forEach { union(it.boundingBox!!) } }
-        if (headCut > box.left) box.left = headCut
-        box.top = min(box.top, lineBox.top).coerceAtLeast(lineBox.top)
-        box.bottom = max(box.bottom, lineBox.bottom).coerceAtMost(lineBox.bottom)
-        val words = els.map { it.text }.toMutableList()
-        headText?.let { words[0] = it }
-        val text = if (els.size == line.elements.size && headText == null) line.text.trim() else TextJoin.words(words)
-        return text.takeIf { it.isNotEmpty() }?.let { it to box }
-    }
-
-    private val LIST_MARK = Regex("^(\\d{1,3}[.)]|[\u25b2\u25b4\u25b6\u25ba\u2022\u00b7])+$")
-
-    private val LIST_HEAD = Regex("^(\\d{1,3}[.)][\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])(?=\\p{L})")
 
     /** x where the item text starts after a list marker that fills about [share] of element [e]: the end of the clear gap nearest that point. */
     private fun markerEnd(bmp: Bitmap, e: Rect, share: Float): Int? {
