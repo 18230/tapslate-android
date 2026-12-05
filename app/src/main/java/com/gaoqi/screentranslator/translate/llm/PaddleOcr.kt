@@ -75,26 +75,26 @@ object PaddleOcr {
         val bad = out.indices.filter { looksBad(out[it]) }
         val badLong = long.filter { it in bad }
         var picked = "-"
-        if (badLong.size >= 3 && badLong.size >= long.size * 0.25f) {
+        if (badLong.size >= 3 && badLong.size >= long.size * 0.1f) {
             cancel.throwIfCancelled()
-            // One mid-length sample line decides the script; the last script seen is tried first and
-            // accepted at once when it reads the sample cleanly (pages from one app keep their script).
-            val sample = listOf(badLong.sortedBy { boxes[it].width() }[badLong.size / 2])
-            val mainScore = sample.map { quality(out[it].text, out[it].score) }.average()
+            // Two sample lines (the median and the widest) decide the script. Every script is tried: Korean and
+            // Thai models read Cyrillic almost as confidently as the Cyrillic model does.
+            val byW = badLong.sortedBy { boxes[it].width() }
+            val sample = listOf(byW[byW.size / 2], byW.last()).distinct()
+            val mainScore = sample.map { quality(out[it].text, out[it].score, boxes[it]) }.average()
             var best: String? = null; var bestScore = mainScore + 0.1
             val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
             for (s in tryOrder) {
                 val r = rec(bmp, sample.map { boxes[it] }, s)
-                val q = r.map { quality(it.first, it.second) }.average()
+                val q = r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
                 if (q > bestScore) { best = s; bestScore = q }
-                if (s == lastScript && q >= 0.85) break
             }
             if (best != null) lastScript = best
             if (best != null) {
                 picked = best
                 val r = rec(bmp, bad.map { boxes[it] }, best)
                 bad.forEachIndexed { k, i ->
-                    if (quality(r[k].first, r[k].second) > quality(out[i].text, out[i].score)) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
+                    if (quality(r[k].first, r[k].second, boxes[i]) > quality(out[i].text, out[i].score, boxes[i])) out[i] = Line(r[k].first, boxes[i], r[k].second, best)
                 }
             }
         }
@@ -111,11 +111,18 @@ object PaddleOcr {
     }
 
     /** How well a reading looks: its score, discounted for blanks and stray symbols. */
-    private fun quality(text: String, score: Float): Double {
+    private fun quality(text: String, score: Float, box: Rect): Double {
         val t = text.trim(); if (t.isEmpty()) return 0.0
-        val good = t.count { it.isLetterOrDigit() }.toDouble() / t.length
-        return score * good
+        // Vowel signs and tone marks (Devanagari, Thai) count as real text, not as stray symbols.
+        fun real(c: Char) = c.isLetterOrDigit() || Character.getType(c).let { it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt() }
+        val chars = t.count { !it.isWhitespace() }
+        val good = t.count { real(it) }.toDouble() / chars.coerceAtLeast(1)
+        // A reading far too short for its box (three symbols on a full-width line) is a wrong script.
+        val expect = box.width().toDouble() / box.height().coerceAtLeast(1) * 0.6
+        val cover = (chars / expect.coerceAtLeast(1.0)).coerceAtMost(1.0)
+        return score * good * cover
     }
+
 
     // ---- detection (DB) ----
 
