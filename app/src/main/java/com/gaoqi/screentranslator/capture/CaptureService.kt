@@ -28,9 +28,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import com.gaoqi.screentranslator.MainActivity
 import com.gaoqi.screentranslator.R
-import com.gaoqi.screentranslator.image.ImagePipeline
 import com.gaoqi.screentranslator.store.AppSettings
-import com.gaoqi.screentranslator.translate.BitmapTranslationProvider
 import com.gaoqi.screentranslator.translate.CancelToken
 import com.gaoqi.screentranslator.translate.CancelledException
 import com.gaoqi.screentranslator.translate.TranslateException
@@ -182,7 +180,7 @@ class CaptureService : Service() {
         if (result != null) { dismissResult(); return }
         val provider = settings.provider
         if (!provider.isConfigured(settings.config(provider))) {
-            toast(getString(R.string.need_credentials, provider.displayName))
+            toast(getString(R.string.need_credentials, getString(R.string.llm_name)))
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
@@ -231,12 +229,7 @@ class CaptureService : Service() {
         val started = android.os.SystemClock.uptimeMillis()
         worker.execute {
             val outcome = runCatching {
-                if (provider is BitmapTranslationProvider) {
-                    provider.translateBitmap(frame, target, config, token, statusBarHeight())
-                } else {
-                    val prepared = ImagePipeline.prepare(frame, provider.constraints, token)
-                    prepared.removePadding(provider.translate(prepared, target, config, token))
-                }
+                provider.translateBitmap(frame, target, config, token, statusBarHeight())
             }
             // Let the sweep complete at least one pass so the animation never flashes.
             val wait = 900 - (android.os.SystemClock.uptimeMillis() - started)

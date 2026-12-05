@@ -2,16 +2,12 @@ package com.gaoqi.screentranslator.store
 
 import android.content.Context
 import com.gaoqi.screentranslator.translate.ImageTranslationProvider
-import com.gaoqi.screentranslator.translate.ProviderRegistry
+import com.gaoqi.screentranslator.translate.llm.LlmOverlayProvider
 
 /** Non-secret preferences. */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secure = SecureStore(context)
-
-    var providerId: String
-        get() = prefs.getString("provider", ProviderRegistry.default.id)!!
-        set(v) = prefs.edit().putString("provider", v).apply()
 
     var targetLanguage: String
         get() = prefs.getString("target", null) ?: systemTarget()
@@ -40,7 +36,7 @@ class AppSettings(context: Context) {
         }
     }
 
-    val provider: ImageTranslationProvider get() = ProviderRegistry.get(providerId)
+    val provider: ImageTranslationProvider get() = LlmOverlayProvider
 
     fun config(p: ImageTranslationProvider = provider): Map<String, String> {
         val saved = secure.providerConfig(p.id, p.configFields.map { it.key })

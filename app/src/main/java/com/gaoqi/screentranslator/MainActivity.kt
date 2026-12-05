@@ -31,7 +31,6 @@ import android.widget.Toast
 import com.gaoqi.screentranslator.capture.CaptureService
 import com.gaoqi.screentranslator.store.AppSettings
 import com.gaoqi.screentranslator.translate.ImageTranslationProvider
-import com.gaoqi.screentranslator.translate.ProviderRegistry
 import com.gaoqi.screentranslator.ui.Design
 import com.gaoqi.screentranslator.ui.Design.dp
 import com.gaoqi.screentranslator.ui.Design.dpi
@@ -54,17 +53,15 @@ class MainActivity : Activity() {
     private lateinit var permBox: LinearLayout
     private lateinit var overlayState: TextView
     private lateinit var notifyState: TextView
-    private lateinit var providerValue: TextView
     private lateinit var languageValue: TextView
     private lateinit var languageSub: TextView
     private lateinit var themeValue: TextView
     private lateinit var appLangValue: TextView
     private lateinit var fieldsBox: LinearLayout
-    private lateinit var consoleLink: TextView
     private lateinit var advancedBody: LinearLayout
     private lateinit var advancedArrow: ImageView
     private val inputs = linkedMapOf<String, EditText>()
-    private var provider: ImageTranslationProvider = ProviderRegistry.default
+    private var provider: ImageTranslationProvider = com.gaoqi.screentranslator.translate.llm.LlmOverlayProvider
     private var pendingStart = false
 
     private val stateReceiver = object : BroadcastReceiver() {
@@ -236,16 +233,8 @@ class MainActivity : Activity() {
         })
         advancedBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         advancedBody.addView(divider())
-        providerValue = TextView(this).apply { textSize = 15f; setTextColor(Design.TEXT_2) }
-        advancedBody.addView(row(null, getString(R.string.service), providerValue) { pickProvider() })
-        advancedBody.addView(divider())
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(4f)) }
         advancedBody.addView(fieldsBox)
-        consoleLink = text("", 13.5f, Design.ACCENT).apply {
-            typeface = Design.MEDIUM; setPadding(0, dpi(4f), 0, dpi(14f))
-            setOnClickListener { provider.consoleUrl?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
-        }
-        advancedBody.addView(consoleLink)
         adv.addView(advancedBody)
         root.addView(adv)
 
@@ -336,7 +325,6 @@ class MainActivity : Activity() {
     }
 
     private fun bindProvider() {
-        providerValue.text = provider.displayName
         fieldsBox.removeAllViews(); inputs.clear()
         val values = settings.config(provider)
         provider.configFields.forEach { f ->
@@ -381,8 +369,6 @@ class MainActivity : Activity() {
             fieldsBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)).apply { bottomMargin = dpi(10f) })
             inputs[f.key] = input
         }
-        consoleLink.visibility = if (provider.consoleUrl != null) View.VISIBLE else View.GONE
-        consoleLink.text = getString(R.string.open_console, provider.displayName)
         bindLanguage()
     }
 
@@ -399,16 +385,6 @@ class MainActivity : Activity() {
         settings.saveConfig(provider, inputs.mapValues { it.value.text.toString() })
     }
 
-    private fun pickProvider() {
-        val all = ProviderRegistry.all
-        val names = all.map { "${it.displayName} · ${it.description}" }.toTypedArray()
-        dialog().setTitle(R.string.service)
-            .setSingleChoiceItems(names, all.indexOf(provider)) { d, which ->
-                saveConfig()
-                provider = all[which]; settings.providerId = provider.id
-                bindProvider(); refreshStatus(); d.dismiss()
-            }.show()
-    }
 
     private val themes = listOf("system" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
 

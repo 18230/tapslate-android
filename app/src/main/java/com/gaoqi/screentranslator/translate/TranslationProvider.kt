@@ -1,7 +1,6 @@
 package com.gaoqi.screentranslator.translate
 
 import android.graphics.Bitmap
-import com.gaoqi.screentranslator.image.PreparedImage
 
 /** A configurable field a provider needs (API key, region, endpoint...). Rendered generically in settings. */
 data class ConfigField(
@@ -16,22 +15,6 @@ data class ConfigField(
 
 /** Target language, identified by a provider-neutral BCP-47-ish code. Each provider maps it to its own code. */
 data class Language(val code: String, val label: String)
-
-object Languages {
-    val ZH_HANS = Language("zh-Hans", "简体中文")
-    val ZH_HANT = Language("zh-Hant", "繁體中文")
-    val EN = Language("en", "English")
-    val JA = Language("ja", "日本語")
-    val KO = Language("ko", "한국어")
-}
-
-/** Image limits a provider accepts; the pipeline pads/scales/compresses to fit. */
-data class ImageConstraints(
-    val minSide: Int,
-    val maxSide: Int,
-    val maxAspect: Float,
-    val maxBytes: Int,
-)
 
 /** [fatal]: a definite answer from the service (bad key, quota...) that a retry will not fix. */
 class TranslateException(message: String, val fatal: Boolean = false) : Exception(message)
@@ -60,33 +43,15 @@ class CancelToken {
 
 class CancelledException : Exception("cancelled")
 
-/**
- * An image-translation backend: takes a screenshot region, returns the same image with the text
- * translated in place. To add a platform, implement this and register it in [ProviderRegistry].
- */
+/** The translation backend: takes the raw screenshot and returns it with the text translated in place. */
 interface ImageTranslationProvider {
     val id: String
-    val displayName: String
-    /** One line shown under the provider in settings. */
-    val description: String
-    /** Where the user enables the service / gets credentials. */
-    val consoleUrl: String?
     val configFields: List<ConfigField>
     val languages: List<Language>
-    val constraints: ImageConstraints
 
     fun isConfigured(config: Map<String, String>): Boolean =
         configFields.filter { it.required }.all { !config[it.key].isNullOrBlank() }
 
-    /**
-     * Blocking call, run off the main thread. Returns the translated image at the size of
-     * [PreparedImage.bytes] (padding included; the caller removes it).
-     */
-    fun translate(image: PreparedImage, targetCode: String, config: Map<String, String>, cancel: CancelToken): Bitmap
-}
-
-/** A provider that works on the raw screenshot (no upload encoding) and draws the result itself. */
-interface BitmapTranslationProvider {
-    /** Blocking. [skipTop] px at the top (status bar) are left untouched. */
+    /** Blocking, run off the main thread. [skipTop] px at the top (status bar) are left untouched. */
     fun translateBitmap(src: Bitmap, targetCode: String, config: Map<String, String>, cancel: CancelToken, skipTop: Int): Bitmap
 }
