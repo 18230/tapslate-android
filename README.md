@@ -1,32 +1,34 @@
-# Tapslate · Android
+<p align="center"><img src="website/public/assets/logo.svg" width="88" alt="Tapslate"></p>
 
-点按悬浮球，整屏翻译，译文原位覆盖显示。Kotlin + Android 原生 View，无自建服务器。
+<h1 align="center">Tapslate</h1>
+<p align="center">Tap once. Read any screen.<br>AI screen translator for Android.</p>
+<p align="center"><a href="https://tapslate.geekicool.com">Website</a> · <a href="https://github.com/18230/tapslate-android/releases/latest">Download</a></p>
 
-## 使用
+Tap the floating bubble and Tapslate translates everything on screen, drawing the translation right over the original text.
 
-1. 在设置里填写大模型服务（OpenAI 兼容接口）：接口地址、API Key、模型名，选择目标语言（35 种，原文自动识别）。
-2. 点 **开启悬浮翻译**：授予“显示在其他应用上层”权限，并允许屏幕录制（选择“整个屏幕”）。
-3. 屏幕边缘出现悬浮球（可拖动，自动贴边）。在任意应用里点按它，对整个屏幕扫描翻译；翻译中可点“取消”或按返回键取消。
-4. 译文覆盖在原位置：**按住查看原图**，松开恢复；点 **×**、再点悬浮球、按返回键或侧滑返回都会关闭。
+- **Context-aware**: the whole screen goes to the AI in one request, so text is translated with its context.
+- **Accurate**: on-device OCR (PaddleOCR) for 30+ writing systems; names, numbers and links are kept.
+- **35 target languages**; app interface in 17 languages.
+- **Private**: screenshots stay on the phone; only recognized text is sent.
 
-截图和译图只在内存中，不写入存储。凭据用 Android Keystore 中的 AES-GCM 密钥加密保存，并排除在云备份之外。正式版不内置任何接口地址或密钥。
+## Use
 
-## 翻译流程（`translate/llm/`）
+1. In Settings, enter an OpenAI-compatible endpoint, API key and model, and pick a target language.
+2. Turn on the floating bubble and grant *display over other apps* and *screen capture*.
+3. Tap the bubble in any app. Hold to see the original; tap ×, the bubble or Back to close.
 
-- `OcrEngine`：ML Kit 本地识字（中/日/韩/拉丁）。识别不了的文字（俄、泰、阿拉伯、希伯来、希腊、印地等）由 `Garble` 判定后改走像素分行（`PixelRows`），交给模型看图读取。
-- `LayoutGrouper`：把换行的句子合成段落，整屏一次请求，带上下文。
-- `LlmClient`：OpenAI 兼容接口，返回按编号的 JSON；看图模式把各行切条拼成一张带编号的图。
-- `OverlayRenderer`：取原文背景色和文字色，按原字形高度定字号，译文更长时缩小以放进原位置，同类行字号统一，不遮挡图标。
+## Build
 
-## 构建
-
-需要 JDK 17+、Android SDK（compileSdk 36）、Gradle 9。
+Requires JDK 17+, Android SDK (compileSdk 36), Gradle 9. Min Android 8.0 (API 26).
 
 ```sh
-gradle :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+gradle :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Debug 版会从 `~/.screentranslator/llm.properties`（baseUrl / apiKey / model，仓库外）预填测试用的接口，Release 版不包含。Release 签名配置同样放在仓库外：`~/.screentranslator/keystore.properties`。
+Release signing reads `~/.screentranslator/keystore.properties` (outside the repo). Release builds ship no endpoint or key.
 
-最低 Android 8.0（API 26）。
+## Code map
+
+- `translate/llm/` — OCR, layout grouping, LLM client, overlay renderer
+- `website/` — the landing page and its Cloudflare Worker
