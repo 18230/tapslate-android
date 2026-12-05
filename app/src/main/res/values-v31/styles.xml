@@ -1,5 +1,5 @@
 <resources>
-    <!-- Default: follows the system (values-night overrides AppTheme). -->
+    <!-- Default: light. AppTheme.Follow (values-night overrides it) is used when the user picks Follow system. -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#2F6BFF</item>
         <item name="android:colorPrimary">#2F6BFF</item>
@@ -9,6 +9,18 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+    </style>
+    <style name="AppTheme.Follow" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#2F6BFF</item>
+        <item name="android:colorPrimary">#2F6BFF</item>
+        <item name="android:windowBackground">#F4F5F7</item>
+        <item name="android:windowSplashScreenBackground">#F4F5F7</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
     </style>
     <!-- Fixed themes, used when the user picks Light or Dark in the app (window + splash screen). -->
     <style name="AppTheme.Light" parent="android:Theme.Material.Light.NoActionBar">
@@ -20,6 +32,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
     </style>
     <style name="AppTheme.Dark" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">#5B8CFF</item>
@@ -30,5 +43,6 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_dark</item>
     </style>
 </resources>

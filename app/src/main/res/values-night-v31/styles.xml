@@ -1,5 +1,5 @@
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+    <style name="AppTheme.Follow" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">#5B8CFF</item>
         <item name="android:colorPrimary">#5B8CFF</item>
         <item name="android:windowBackground">#0E0F12</item>
@@ -8,5 +8,6 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_dark</item>
     </style>
 </resources>

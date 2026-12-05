@@ -14,18 +14,18 @@ object Design {
         private set
 
     /** "system", "light" or "dark", chosen in the app's settings. */
-    fun theme(c: Context): String = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", "system")!!
+    fun theme(c: Context): String = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", "light")!!
 
     fun setTheme(c: Context, mode: String) {
         c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("theme", mode).apply()
         update(c)
     }
 
-    /** Window theme for the in-app choice; null = follow the system (AppTheme + values-night). */
+    /** Window theme for the in-app choice (AppTheme.Follow switches with the system via values-night). */
     fun themeRes(c: Context): Int? = when (theme(c)) {
         "light" -> com.gaoqi.screentranslator.R.style.AppTheme_Light
         "dark" -> com.gaoqi.screentranslator.R.style.AppTheme_Dark
-        else -> null
+        else -> com.gaoqi.screentranslator.R.style.AppTheme_Follow
     }
 
     fun update(c: Context) {

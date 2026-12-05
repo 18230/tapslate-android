@@ -167,9 +167,9 @@ object LanguagePicker {
                 // Draw edge to edge and size the sheet from the insets ourselves (keyboard included).
                 setDecorFitsSystemWindows(false)
                 attributes = attributes.apply { fitInsetsTypes = 0 }
-                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             } else {
-                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+                @Suppress("DEPRECATION") setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             }
             statusBarColor = Color.TRANSPARENT; navigationBarColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
@@ -177,7 +177,11 @@ object LanguagePicker {
             setDimAmount(0.4f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setWindowAnimations(android.R.style.Animation_InputMethod)
         }
+        // The sheet holds focus on open, so the search field only brings up the keyboard when tapped.
+        host.isFocusableInTouchMode = true; host.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        host.requestFocus()
         dialog.show()
+        host.post { host.requestFocus(); (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(host.windowToken, 0) }
         adapter.positionOf(selected).takeIf { it > 3 }?.let { list.setSelection(it - 2) }
     }
 

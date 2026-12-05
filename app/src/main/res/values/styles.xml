@@ -1,6 +1,15 @@
 <resources>
-    <!-- Default: follows the system (values-night overrides AppTheme). -->
+    <!-- Default: light. AppTheme.Follow (values-night overrides it) is used when the user picks Follow system. -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#2F6BFF</item>
+        <item name="android:colorPrimary">#2F6BFF</item>
+        <item name="android:windowBackground">#F4F5F7</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="AppTheme.Follow" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#2F6BFF</item>
         <item name="android:colorPrimary">#2F6BFF</item>
         <item name="android:windowBackground">#F4F5F7</item>
