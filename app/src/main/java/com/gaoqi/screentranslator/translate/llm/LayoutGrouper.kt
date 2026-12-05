@@ -12,6 +12,8 @@ class Para(val lines: MutableList<OcrLine>) {
     val text: String get() = TextJoin.join(lines.map { it.text })
     /** The real source text when the model had to read it from the image. */
     var readText: String? = null
+    /** Right-to-left source drawn as left-to-right translation: the text column's left edge to reflow from. */
+    var reflowLeft: Int? = null
 }
 
 object TextJoin {
@@ -81,7 +83,10 @@ object LayoutGrouper {
         val gap = l.box.top - prev.box.bottom
         if (gap > 1.2f * h || gap < -0.35f * h) return false
         val pb = p.box
-        if (abs(l.box.left - pb.left) > 0.9f * h) return false
+        // Right-to-left text (Arabic, Hebrew) is right-aligned: its wrapped lines share the right edge, not the left.
+        val rtl = isRtl(l.text) || isRtl(prev.text)
+        if (rtl) { if (abs(l.box.right - pb.right) > 0.9f * h) return false }
+        else if (abs(l.box.left - pb.left) > 0.9f * h) return false
         // Running text mixes black words with blue links, so only a clear brightness step plus a smaller size
         // (a white title over its grey subtitle) splits the rows.
         if (prev.ink != 0 && l.ink != 0 && abs(lum(prev.ink) - lum(l.ink)) > 70 && (ratio < 0.95f || l.box.height() > 1.05f * prev.box.height() && lum(l.ink) > lum(prev.ink))) return false
@@ -89,6 +94,8 @@ object LayoutGrouper {
         // The line above must be a wrapped line: well over half the column wide (a long next word can cut it short).
         return prev.box.width() >= 0.55f * max(pb.width(), l.box.width())
     }
+
+    fun isRtl(t: String): Boolean = t.count { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFDFF' || it in '\uFE70'..'\uFEFF' } * 2 > t.count { it.isLetter() }
 
     private fun continues(p: Para, l: OcrLine): Boolean {
         val prev = p.lines.last()

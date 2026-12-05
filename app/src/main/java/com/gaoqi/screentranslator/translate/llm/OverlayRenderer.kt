@@ -60,6 +60,18 @@ object OverlayRenderer {
     fun render(src: Bitmap, paras: List<Para>, translations: List<String>): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         snapColumns(paras)
+        // Right-to-left source translated into a left-to-right language: each paragraph reflows from the left edge
+        // of its text column (the leftmost line of the RTL paragraphs that share its right edge nearby), the way a
+        // native left-to-right page would set it; vertical positions and gaps stay as they were.
+        paras.forEachIndexed { i, p ->
+            p.reflowLeft = null
+            val t = translations.getOrNull(i).orEmpty()
+            if (!LayoutGrouper.isRtl(p.readText ?: p.text) || t.isBlank() || LayoutGrouper.isRtl(t)) return@forEachIndexed
+            val h = p.lineHeight
+            val col = paras.filter { q -> LayoutGrouper.isRtl(q.readText ?: q.text) && abs(q.box.right - p.box.right) <= h * 3 && abs(q.box.centerY() - p.box.centerY()) < h * 20 }
+            val left = col.minOf { it.box.left }
+            if (left < p.box.left - h) p.reflowLeft = left
+        }
         val metrics = paras.map { measure(src, it) }
         val fgs = paras.map { foreground(src, it, background(src, RectF(it.box)).first) }
         val inkColors = fgs.map { it.first }
@@ -76,16 +88,23 @@ object OverlayRenderer {
         // Same style on screen (same line height, same text colour) -> same size after translation: a paragraph
         // whose translation happens to fit larger is brought down to its group's median size.
         val key = paras.indices.map { "${norm[it].roundToInt()}:${inkColors[it] and 0xC0C0C0}" }
-        val caps = HashMap<String, Float>()
+        // One size per style: every paragraph that looked the same on screen (same line height, same ink colour)
+        // is drawn at one size, the smallest any of them needed to fit, so a short line never stands out larger
+        // than the long ones next to it. A lone outlier that had to shrink hard (< 80% of the group's median) does
+        // not drag the whole group down; it stays smaller on its own.
+        val target = HashMap<String, Float>()
         key.distinct().forEach { k ->
             val sizes = paras.indices.filter { key[it] == k }.mapNotNull { first[it]?.size }.sorted()
-            if (sizes.size >= 3) caps[k] = sizes[sizes.size / 2] * 1.03f
+            if (sizes.size >= 2) target[k] = max(sizes.first(), sizes[sizes.size / 2] * 0.8f)
         }
         val second = paras.indices.map { i ->
             val p0 = first[i] ?: return@map null
-            val cap = caps[key[i]]
-            // Far above the group's size it is a heading that merely shares the snapped line height: keep it.
-            if (cap != null && p0.size > cap && p0.size < cap * 1.4f) planOf(i, cap) ?: p0 else p0
+            val t = target[key[i]] ?: return@map p0
+            when {
+                p0.size > t * 1.03f -> planOf(i, t) ?: p0
+                p0.size < t * 0.97f -> planOf(i, t, t)?.takeIf { it.size > p0.size } ?: p0
+                else -> p0
+            }
         }
         // Labels of one table column (left-aligned or centred, one line, same colour, similar height) share one
         // size: per-row glyph measures (Thai and Devanagari marks, a short word's missing ascenders) scatter it.
@@ -228,7 +247,7 @@ object OverlayRenderer {
 
     private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>, cap: Float = Float.MAX_VALUE, floor: Float = 0f): Plan {
         val W = src.width; val H = src.height
-        val box = p.box
+        val box = p.box.let { b -> p.reflowLeft?.let { Rect(it, b.top, b.right, b.bottom) } ?: b }
         val lh = max(m.first, 6f)
         val visualLines = m.second
         val padX = max(2f, lh * 0.18f); val padY = max(2f, lh * 0.14f)
@@ -256,7 +275,7 @@ object OverlayRenderer {
         val base = (base0 ?: (normLh * 100f / max(1, ref.height()))).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).let { max(it, floor) }.coerceAtMost(cap)
 
         val pitch = if (visualLines > 1) (box.height() - lh) / (visualLines - 1) else base * 1.3f
-        val align0 = alignment(p, W, all)
+        val align0 = if (p.reflowLeft != null) Layout.Alignment.ALIGN_NORMAL else alignment(p, W, all)
 
         // Free space on this row: empty background up to the nearest text, icon, dot, chevron or edge.
         val gapMin = lh * 0.6f
