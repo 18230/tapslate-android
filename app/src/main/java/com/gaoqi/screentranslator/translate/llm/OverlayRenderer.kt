@@ -30,6 +30,7 @@ object OverlayRenderer {
         val x: Float,
         val y: Float,
         val radius: Float,
+        val size: Float = 0f,
     )
 
     val errors = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -40,9 +41,23 @@ object OverlayRenderer {
         val metrics = paras.map { measure(src, it) }
         val inkColors = paras.map { foreground(src, it, background(src, RectF(it.box)).first).first }
         val norm = harmonizedLineHeights(metrics.map { it.first }, paras, inkColors)
-        val plans = paras.indices.mapNotNull { i ->
+        fun planOf(i: Int, cap: Float): Plan? {
             val t = translations.getOrNull(i)?.trim().orEmpty()
-            if (t.isEmpty() || same(t, paras[i].text)) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i]) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
+            return if (t.isEmpty() || same(t, paras[i].text)) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
+        }
+        val first = paras.indices.map { planOf(it, Float.MAX_VALUE) }
+        // Same style on screen (same line height, same text colour) -> same size after translation: a paragraph
+        // whose translation happens to fit larger is brought down to its group's median size.
+        val key = paras.indices.map { "${norm[it].roundToInt()}:${inkColors[it] and 0xC0C0C0}" }
+        val caps = HashMap<String, Float>()
+        key.distinct().forEach { k ->
+            val sizes = paras.indices.filter { key[it] == k }.mapNotNull { first[it]?.size }.sorted()
+            if (sizes.size >= 3) caps[k] = sizes[sizes.size / 2] * 1.03f
+        }
+        val plans = paras.indices.mapNotNull { i ->
+            val p0 = first[i] ?: return@mapNotNull null
+            val cap = caps[key[i]]
+            if (cap != null && p0.size > cap) planOf(i, cap) ?: p0 else p0
         }
         val canvas = Canvas(out)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -160,7 +175,7 @@ object OverlayRenderer {
         return norm(a) == norm(b)
     }
 
-    private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>): Plan {
+    private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>, cap: Float = Float.MAX_VALUE): Plan {
         val W = src.width; val H = src.height
         val box = p.box
         val lh = max(m.first, 6f)
@@ -180,7 +195,7 @@ object OverlayRenderer {
         // same size: Chinese -> English and English -> Chinese keep the visual weight of the original UI.
         val ref = Rect(); val sample = refGlyph(p.text)
         paint.getTextBounds(sample, 0, sample.length, ref)
-        val base = (normLh * 100f / max(1, ref.height())).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f)
+        val base = (normLh * 100f / max(1, ref.height())).coerceIn(max(lh, normLh) * 0.7f, max(lh, normLh) * 1.3f).coerceAtMost(cap)
 
         val pitch = if (visualLines > 1) (box.height() - lh) / (visualLines - 1) else base * 1.3f
         val align0 = alignment(p, W)
@@ -211,7 +226,7 @@ object OverlayRenderer {
             else -> rightLimit - box.left
         }.coerceAtLeast(boxW)
         // Empty background below the paragraph (same card / panel), for an extra wrapped line if really needed.
-        val roomBelow = if (uniform) freeBelow(src, box, bg, (box.bottom + lh * 2.5f).toInt().coerceAtMost(H - 1)) - box.bottom - padY else 0f
+        val roomBelow = if (uniform) (freeBelow(src, box, bg, (box.bottom + lh * 2.5f).toInt().coerceAtMost(H - 1)) - box.bottom - padY - lh * 0.3f).coerceAtLeast(0f) else 0f
 
         // Policy: keep the original footprint and shrink the font; only borrow verified empty space.
         val multi = visualLines > 1
@@ -272,7 +287,7 @@ object OverlayRenderer {
         errors += "plan [$text] box=${box.toShortString()} lh=${"%.1f".format(lh)} norm=${"%.1f".format(normLh)} k=$visualLines base=${"%.1f".format(base)} size=${"%.1f".format(size)} uni=$uniform L=${leftLimit.toInt()} R=${rightLimit.toInt()} al=$align"
         val used = RectF(x + layout.minLeft(), y, x + layout.maxRight(), y + layout.height)
         val fill = RectF(region).apply { union(RectF(used.left - padX, used.top - padY, used.right + padX, used.bottom + padY)); clampTo(W, H) }
-        return Plan(fill, uniform, bg, layout, x, y, lh * 0.25f)
+        return Plan(fill, uniform, bg, layout, x, y, lh * 0.25f, size)
     }
 
     /** A glyph whose height matches what OCR measures as a line in that script. */

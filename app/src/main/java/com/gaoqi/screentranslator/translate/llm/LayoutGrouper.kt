@@ -62,6 +62,11 @@ object LayoutGrouper {
         return paras.sortedWith(compareBy({ it.box.top / 8 }, { it.box.left }))
     }
 
+    private fun inkDist(a: Int, b: Int): Int {
+        fun ch(c: Int, s: Int) = (c shr s) and 0xFF
+        return abs(ch(a, 16) - ch(b, 16)) + abs(ch(a, 8) - ch(b, 8)) + abs(ch(a, 0) - ch(b, 0))
+    }
+
     private fun continues(p: Para, l: OcrLine): Boolean {
         val prev = p.lines.last()
         val h = prev.box.height().toFloat()
@@ -69,7 +74,8 @@ object LayoutGrouper {
         // A footnote mark ([1]) or a tall glyph can inflate a body line by ~30%; accept that only for a
         // line that sits tight under a long, left-aligned paragraph line.
         val tight = l.box.top - prev.box.bottom < 0.6f * h && abs(l.box.left - prev.box.left) < 0.5f * h && prev.box.width() > 10f * h
-        if (ratio < 0.84f || ratio > 1.2f || (tight && false)) return false
+        if (ratio < 0.84f || (ratio > 1.2f && !(tight && ratio < 1.45f))) return false
+        if (prev.ink != 0 && l.ink != 0 && inkDist(prev.ink, l.ink) > 90 && (ratio < 0.94f || ratio > 1.06f)) return false
         val first = l.text.firstOrNull() ?: return false
         val lower = first.isLowerCase()
         val gap = l.box.top - prev.box.bottom

@@ -30,7 +30,8 @@ object IconTrim {
             var gapEnd = end + 1; while (gapEnd < busy.size && !busy[gapEnd]) gapEnd++
             val blobW = end - start + 1; val gap = gapEnd - end - 1
             val stray = strayHead(s)
-            if (gapEnd >= busy.size || blobW > h * (if (stray) 2.2f else 1.3f)) return@run
+            val maxW = h * when { stray -> 2.2f; gap >= h * 0.5f -> 2.0f; else -> 1.3f }
+            if (gapEnd >= busy.size || blobW > maxW) return@run
             if (gap >= h * 0.4f || (stray && gap >= h * 0.15f)) {
                 out.left = l + gapEnd; if (stray) s = dropHead(s)
             }
@@ -43,6 +44,9 @@ object IconTrim {
             val blobW = lastBusy - start + 1; val gap = start - gapStart - 1
             if (gapStart < 0 || l + gapStart < out.left + h || blobW > h * 1.1f) return@run
             val stray = strayTail(s)
+            // OCR read the blob as a one-letter word of the text itself ("a", "글", "열"): it is text, keep it.
+            val tok = s.trim().substringAfterLast(' ')
+            if (!stray && s.trim().contains(' ') && tok.length == 1 && tok[0].isLetter()) return@run
             if (gap >= h * 0.4f || (stray && gap >= h * 0.15f)) {
                 out.right = l + gapStart + 1; if (stray) s = dropTail(s)
             }
@@ -73,8 +77,11 @@ object IconTrim {
     private fun strayTail(s0: String): Boolean {
         val s = s0.trim(); if (s.length < 2) return false
         val tok = s.substringAfterLast(' ')
-        return (tok.length <= 2 && tok.none { it.isLetterOrDigit() }) || (s.contains(' ') && tok.length == 1 && !tok[0].isDigit())
+        return (tok.length <= 2 && tok.none { it.isLetterOrDigit() }) || (s.contains(' ') && tok.length == 1 && tok[0] in TAIL_GLYPHS)
     }
+
+    /** Letters OCR reads a chevron, toggle knob or close mark as; real one-letter words (a, I, 글) are kept. */
+    private const val TAIL_GLYPHS = "vV>xX›»oO"
 
     private fun dropTail(s0: String): String = s0.trim().substringBeforeLast(' ').trim()
 
@@ -97,6 +104,18 @@ object IconTrim {
             if (hit) { if (top < 0) top = y; bottom = y }
         }
         return if (top < 0) 0f else (bottom - top + 1).toFloat()
+    }
+
+    /** Text colour of a line: the most common colour that clearly differs from the surrounding background. */
+    fun inkColor(bmp: Bitmap, box: Rect): Int {
+        val bg = borderColor(bmp, box)
+        val counts = HashMap<Int, Int>()
+        val l = box.left.coerceIn(0, bmp.width - 1); val r = (box.right - 1).coerceIn(l, bmp.width - 1)
+        val t = box.top.coerceIn(0, bmp.height - 1); val b = (box.bottom - 1).coerceIn(t, bmp.height - 1)
+        val sx = max(1, (r - l) / 120); val sy = max(1, (b - t) / 16)
+        var y = t
+        while (y <= b) { var x = l; while (x <= r) { val c = bmp.getPixel(x, y); if (dist(c, bg) > 90) { val k = c and 0xE0E0E0; counts[k] = (counts[k] ?: 0) + 1 }; x += sx }; y += sy }
+        return (counts.maxByOrNull { it.value }?.key ?: 0) or (0xFF shl 24)
     }
 
     private fun borderColor(bmp: Bitmap, box: Rect): Int {

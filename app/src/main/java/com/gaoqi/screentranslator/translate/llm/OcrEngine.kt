@@ -21,7 +21,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** One OCR line: its text, its box in bitmap pixels, and the block it came from. */
-data class OcrLine(val text: String, val box: Rect, val block: Int, val confidence: Float = 0f)
+data class OcrLine(val text: String, val box: Rect, val block: Int, val confidence: Float = 0f, val ink: Int = 0)
 
 /**
  * On-device OCR with ML Kit's bundled models (offline, free, no Google Play services).
@@ -80,13 +80,13 @@ object OcrEngine {
     private fun lines(result: Text, blockOffset: Int, bmp: Bitmap): List<OcrLine> {
         val out = ArrayList<OcrLine>()
         result.textBlocks.forEachIndexed { bi, block ->
-            block.lines.forEach { line -> clean(line)?.let { (t, box) -> IconTrim.trim(bmp, t, box)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, blockOffset + bi, line.confidence) } } }
+            block.lines.forEach { line -> clean(line, bmp)?.let { (t, box) -> IconTrim.trim(bmp, t, box)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, b2, blockOffset + bi, line.confidence, IconTrim.inkColor(bmp, b2)) } } }
         }
         return out
     }
 
     /** Drops leading/trailing elements that are really icons, then rebuilds the line's text and box. */
-    private fun clean(line: Text.Line): Pair<String, Rect>? {
+    private fun clean(line: Text.Line, bmp: Bitmap): Pair<String, Rect>? {
         val lineBox = line.boundingBox ?: return null
         val els = line.elements.filter { it.boundingBox != null }.toMutableList()
         if (els.isEmpty()) return line.text.trim().takeIf { it.isNotEmpty() }?.let { it to Rect(lineBox) }
@@ -104,11 +104,42 @@ object OcrEngine {
         }
         while (els.size > 1 && iconLike(els[0], els[1], gap(els[0], els[1]))) els.removeAt(0)
         while (els.size > 1 && iconLike(els.last(), els[els.size - 2], gap(els[els.size - 2], els.last()))) els.removeAt(els.size - 1)
+        // List markers ("2.", "▲", "2.▲", "•") are left on screen untouched; only the item text is translated.
+        while (els.size > 1 && LIST_MARK.matches(els[0].text) && els[1].text.any { it.isLetter() }) els.removeAt(0)
+        // A marker glued to the first word ("9.▲CleanYourTV:"): cut at the gap after the marker's pixels.
+        var headCut = -1; var headText: String? = null
+        LIST_HEAD.find(els[0].text)?.let { m ->
+            val e = els[0].boundingBox!!; val rest = els[0].text.substring(m.value.length)
+            if (rest.any { it.isLetter() }) markerEnd(bmp, e, m.value.length.toFloat() / els[0].text.length)?.let { headCut = it; headText = rest }
+        }
         val box = Rect(els[0].boundingBox!!).apply { els.forEach { union(it.boundingBox!!) } }
+        if (headCut > box.left) box.left = headCut
         box.top = min(box.top, lineBox.top).coerceAtLeast(lineBox.top)
         box.bottom = max(box.bottom, lineBox.bottom).coerceAtMost(lineBox.bottom)
-        val text = if (els.size == line.elements.size) line.text.trim() else TextJoin.words(els.map { it.text })
+        val words = els.map { it.text }.toMutableList()
+        headText?.let { words[0] = it }
+        val text = if (els.size == line.elements.size && headText == null) line.text.trim() else TextJoin.words(words)
         return text.takeIf { it.isNotEmpty() }?.let { it to box }
+    }
+
+    private val LIST_MARK = Regex("^(\\d{1,3}[.)]|[\u25b2\u25b4\u25b6\u25ba\u2022\u00b7])+$")
+
+    private val LIST_HEAD = Regex("^(\\d{1,3}[.)][\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])(?=\\p{L})")
+
+    /** x where the item text starts after a list marker that fills about [share] of element [e]: the end of the clear gap nearest that point. */
+    private fun markerEnd(bmp: Bitmap, e: Rect, share: Float): Int? {
+        val l = e.left.coerceIn(0, bmp.width - 1); val r = (e.right - 1).coerceIn(l, bmp.width - 1)
+        val t = e.top.coerceIn(0, bmp.height - 1); val b = (e.bottom - 1).coerceIn(t, bmp.height - 1)
+        val bg = bmp.getPixel(l, t)
+        fun d(a: Int, c: Int) = kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(c)) + kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(c)) + kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(c))
+        val busy = BooleanArray(r - l + 1) { i -> var y = t; var hit = false; while (y <= b) { if (d(bmp.getPixel(l + i, y), bg) > 80) { hit = true; break }; y += max(1, (b - t) / 16) }; hit }
+        val guess = (busy.size * share).toInt(); val reach = (busy.size * share * 1.8f).toInt().coerceAtMost(busy.size - 1)
+        var best: Int? = null; var i = 1
+        while (i <= reach) {
+            if (!busy[i] && busy[i - 1]) { var j = i; while (j < busy.size && !busy[j]) j++
+                if (j < busy.size && j - i >= 2 && (best == null || kotlin.math.abs(j - guess) < kotlin.math.abs(best - guess))) best = j; i = j } else i++
+        }
+        return best?.let { l + it }
     }
 
     private const val HEAD_MARKS = "|丨｜"
