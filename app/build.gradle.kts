@@ -1,0 +1,60 @@
+import java.util.Properties
+
+plugins { id("com.android.application") }
+
+// Release signing key lives outside the repo: ~/.screentranslator/keystore.properties
+val ksProps = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".screentranslator/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+// Local test defaults for the LLM provider (never committed): ~/.screentranslator/llm.properties
+val llmProps = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".screentranslator/llm.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun llm(k: String) = "\"" + llmProps.getProperty(k, "").replace("\"", "") + "\""
+
+android {
+    namespace = "com.gaoqi.screentranslator"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "com.gaoqi.screentranslator.ai"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += "arm64-v8a" }
+        buildConfigField("String", "LLM_BASE_URL", llm("baseUrl"))
+        buildConfigField("String", "LLM_API_KEY", llm("apiKey"))
+        buildConfigField("String", "LLM_MODEL", llm("model"))
+    }
+    signingConfigs {
+        if (ksProps.containsKey("storeFile")) create("release") {
+            storeFile = File(ksProps.getProperty("storeFile"))
+            storePassword = ksProps.getProperty("storePassword")
+            keyAlias = ksProps.getProperty("keyAlias")
+            keyPassword = ksProps.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig = true }
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+dependencies {
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
