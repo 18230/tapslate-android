@@ -78,4 +78,8 @@
     <string name="hide_key">Ẩn khóa</string>
     <string name="lang_no_match">Không có ngôn ngữ nào khớp với “%1$s”.\nHãy kiểm tra chính tả hoặc thử tên khác.</string>
     <string name="lang_clear">Xóa</string>
+    <string name="test_connection">Kiểm tra kết nối</string>
+    <string name="testing_connection">Đang kiểm tra…</string>
+    <string name="test_success">Đã kết nối (%1$d ms)</string>
+    <string name="err_llm_url">Vui lòng nhập URL điểm cuối http(s) hợp lệ.</string>
 </resources>

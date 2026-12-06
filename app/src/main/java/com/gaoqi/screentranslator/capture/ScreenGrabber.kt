@@ -68,7 +68,8 @@ class ScreenGrabber(
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val w = img.width; val h = img.height
-        val padded = Bitmap.createBitmap(rowStride / pixelStride, h, Bitmap.Config.ARGB_8888)
+        val rowPixels = if (pixelStride > 0 && rowStride % pixelStride == 0) rowStride / pixelStride else w
+        val padded = Bitmap.createBitmap(rowPixels, h, Bitmap.Config.ARGB_8888)
         plane.buffer.rewind()
         padded.copyPixelsFromBuffer(plane.buffer)
         if (padded.width == w) padded else Bitmap.createBitmap(padded, 0, 0, w, h).also { padded.recycle() }

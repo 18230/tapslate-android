@@ -78,4 +78,8 @@
     <string name="hide_key">Schlüssel ausblenden</string>
     <string name="lang_no_match">Keine Sprache passt zu „%1$s“.\nPrüfe die Schreibweise oder versuche einen anderen Namen.</string>
     <string name="lang_clear">Löschen</string>
+    <string name="test_connection">Verbindung testen</string>
+    <string name="testing_connection">Wird getestet…</string>
+    <string name="test_success">Verbunden (%1$d ms)</string>
+    <string name="err_llm_url">Bitte gib eine gültige http(s)-Endpunkt-URL ein.</string>
 </resources>

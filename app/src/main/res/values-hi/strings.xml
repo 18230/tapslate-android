@@ -78,4 +78,8 @@
     <string name="hide_key">कुंजी छिपाएँ</string>
     <string name="lang_no_match">“%1$s” से कोई भाषा मेल नहीं खाती।\nवर्तनी जाँचें या कोई दूसरा नाम आज़माएँ।</string>
     <string name="lang_clear">साफ़ करें</string>
+    <string name="test_connection">कनेक्शन जाँचें</string>
+    <string name="testing_connection">जाँच हो रही है…</string>
+    <string name="test_success">कनेक्ट हो गया (%1$d ms)</string>
+    <string name="err_llm_url">कृपया एक मान्य http(s) एंडपॉइंट URL दर्ज करें।</string>
 </resources>

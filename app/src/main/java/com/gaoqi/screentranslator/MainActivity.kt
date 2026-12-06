@@ -30,7 +30,10 @@ import android.widget.TextView
 import android.widget.Toast
 import com.gaoqi.screentranslator.capture.CaptureService
 import com.gaoqi.screentranslator.store.AppSettings
+import com.gaoqi.screentranslator.translate.CancelToken
+import com.gaoqi.screentranslator.translate.CancelledException
 import com.gaoqi.screentranslator.translate.ImageTranslationProvider
+import com.gaoqi.screentranslator.translate.TranslateException
 import com.gaoqi.screentranslator.ui.Design
 import com.gaoqi.screentranslator.ui.Design.dp
 import com.gaoqi.screentranslator.ui.Design.dpi
@@ -60,12 +63,23 @@ class MainActivity : Activity() {
     private lateinit var fieldsBox: LinearLayout
     private lateinit var advancedBody: LinearLayout
     private lateinit var advancedArrow: ImageView
+    private lateinit var testBtn: TextView
+    private lateinit var testStatus: TextView
     private val inputs = linkedMapOf<String, EditText>()
     private var provider: ImageTranslationProvider = com.gaoqi.screentranslator.translate.llm.LlmOverlayProvider
     private var pendingStart = false
+    private var pendingMoveToBack = false
+    private var testCancel: CancelToken? = null
 
     private val stateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { refreshStatus() }
+        override fun onReceive(c: Context?, i: Intent?) {
+            refreshStatus()
+            if (pendingMoveToBack && CaptureService.isRunning) {
+                pendingMoveToBack = false
+                Toast.makeText(this@MainActivity, R.string.started_toast, Toast.LENGTH_SHORT).show()
+                moveTaskToBack(true)
+            }
+        }
     }
 
     override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLocale.wrap(base)) }
@@ -85,7 +99,11 @@ class MainActivity : Activity() {
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(stateReceiver, filter)
     }
 
-    override fun onDestroy() { unregisterReceiver(stateReceiver); super.onDestroy() }
+    override fun onDestroy() {
+        testCancel?.cancel(); testCancel = null
+        unregisterReceiver(stateReceiver)
+        super.onDestroy()
+    }
 
     override fun onResume() {
         super.onResume()
@@ -235,6 +253,19 @@ class MainActivity : Activity() {
         advancedBody.addView(divider())
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dpi(12f), 0, dpi(4f)) }
         advancedBody.addView(fieldsBox)
+        testBtn = TextView(this).apply {
+            text = getString(R.string.test_connection); gravity = Gravity.CENTER; textSize = 14.5f; typeface = Design.MEDIUM
+            setTextColor(Design.ACCENT); background = Design.ripple(Design.rounded(Design.ACCENT_SOFT, dp(12f)))
+            isClickable = true; isFocusable = true; setOnClickListener { onTestConnection() }
+        }
+        advancedBody.addView(testBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(44f)).apply {
+            topMargin = dpi(2f); bottomMargin = dpi(12f)
+        })
+        testStatus = text("", 13f, Design.TEXT_2).apply {
+            visibility = View.GONE; setLineSpacing(dp(2.5f), 1f)
+            setPaddingRelative(dpi(2f), 0, dpi(2f), dpi(14f))
+        }
+        advancedBody.addView(testStatus)
         adv.addView(advancedBody)
         root.addView(adv)
 
@@ -385,6 +416,46 @@ class MainActivity : Activity() {
         settings.saveConfig(provider, inputs.mapValues { it.value.text.toString() })
     }
 
+    private fun onTestConnection() {
+        saveConfig()
+        val cfg = settings.config(provider)
+        val missing = provider.configFields.firstOrNull { it.required && cfg[it.key].isNullOrBlank() }
+        if (missing != null) {
+            Toast.makeText(this, getString(R.string.fill_first, missing.label), Toast.LENGTH_SHORT).show()
+            inputs[missing.key]?.requestFocus()
+            return
+        }
+        testCancel?.cancel()
+        val token = CancelToken().also { testCancel = it }
+        testBtn.isEnabled = false
+        testBtn.alpha = 0.6f
+        testBtn.text = getString(R.string.testing_connection)
+        testStatus.visibility = View.GONE
+        Thread {
+            val outcome = runCatching { provider.testConnection(cfg, token) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing || token.isCancelled) return@runOnUiThread
+                testCancel = null
+                testBtn.isEnabled = true
+                testBtn.alpha = 1f
+                testBtn.text = getString(R.string.test_connection)
+                outcome.onSuccess { ms ->
+                    testStatus.setTextColor(Design.SUCCESS)
+                    testStatus.text = "✓ " + getString(R.string.test_success, ms)
+                    testStatus.visibility = View.VISIBLE
+                }.onFailure { e ->
+                    if (e is CancelledException) return@onFailure
+                    testStatus.setTextColor(Design.DANGER)
+                    testStatus.text = when (e) {
+                        is TranslateException -> e.message
+                        else -> getString(R.string.translate_failed, e.javaClass.simpleName)
+                    }
+                    testStatus.visibility = View.VISIBLE
+                }
+            }
+        }.start()
+    }
+
 
     private val themes = listOf("system" to R.string.theme_system, "light" to R.string.theme_light, "dark" to R.string.theme_dark)
 
@@ -397,6 +468,7 @@ class MainActivity : Activity() {
 
     /** Redraws the screen with the current palette (theme switch takes effect at once). */
     private fun rebuild() {
+        testCancel?.cancel(); testCancel = null
         styleWindow()
         setContentView(buildUi())
         bindProvider(); refreshStatus()
@@ -499,7 +571,7 @@ class MainActivity : Activity() {
     }
 
     private fun onPrimary() {
-        if (CaptureService.isRunning) { CaptureService.stop(this); primary.postDelayed({ refreshStatus() }, 300); return }
+        if (CaptureService.isRunning) { CaptureService.stop(this); primary.postDelayed({ refreshStatus() }, 400); return }
         saveConfig()
         val missing = provider.configFields.firstOrNull { it.required && settings.config(provider)[it.key].isNullOrBlank() }
         if (missing != null) {
@@ -555,16 +627,20 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK || data == null) {
             Toast.makeText(this, R.string.projection_denied, Toast.LENGTH_SHORT).show(); return
         }
+        pendingMoveToBack = true
         startForegroundService(Intent(this, CaptureService::class.java)
             .setAction(CaptureService.ACTION_START)
             .putExtra(CaptureService.EXTRA_CODE, resultCode)
             .putExtra(CaptureService.EXTRA_DATA, data))
         primary.postDelayed({
             refreshStatus()
-            if (CaptureService.isRunning) {
+            if (pendingMoveToBack && CaptureService.isRunning) {
+                pendingMoveToBack = false
                 Toast.makeText(this, R.string.started_toast, Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
+            } else {
+                pendingMoveToBack = false
             }
-        }, 500)
+        }, 800)
     }
 }

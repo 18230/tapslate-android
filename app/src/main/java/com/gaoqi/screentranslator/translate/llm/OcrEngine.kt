@@ -1,20 +1,27 @@
 package com.gaoqi.screentranslator.translate.llm
 
-import com.gaoqi.screentranslator.App
-import com.gaoqi.screentranslator.R
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.gaoqi.screentranslator.App
+import com.gaoqi.screentranslator.BuildConfig
+import com.gaoqi.screentranslator.R
 import com.gaoqi.screentranslator.translate.CancelToken
 import com.gaoqi.screentranslator.translate.TranslateException
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** One OCR line: its text, its box in bitmap pixels, and the block it came from. */
-data class OcrLine(val text: String, val box: Rect, val block: Int, val confidence: Float = 0f, val ink: Int = 0)
+/** One OCR line: its text, its ink-covering box in bitmap pixels, block id, confidence, ink colour, and estimated font line height. */
+data class OcrLine(
+    val text: String,
+    val box: Rect,
+    val block: Int,
+    val confidence: Float = 0f,
+    val ink: Int = 0,
+    val fontHeight: Float = 0f,
+)
 
-/** OCR result; [garbled] when the screen is in a script the on-device models cannot read. */
-class OcrResult(val lines: List<OcrLine>, val garbled: Boolean)
+/** OCR result; [garbled] triggers vision reading, [geometricLayout] groups by geometry when OCR cannot read punctuation/casing. */
+class OcrResult(val lines: List<OcrLine>, val garbled: Boolean, val geometricLayout: Boolean = garbled)
 
 /**
  * On-device OCR with bundled PaddleOCR models (see [PaddleOcr]). Icons that OCR mistakes for letters
@@ -22,18 +29,21 @@ class OcrResult(val lines: List<OcrLine>, val garbled: Boolean)
  */
 object OcrEngine {
     val debug = StringBuilder()
-    fun recognize(bmp: Bitmap, cancel: CancelToken): OcrResult {
+
+    fun recognize(bmp: Bitmap, cancel: CancelToken, px: PixelBuffer = PixelBuffer(bmp)): OcrResult {
         cancel.throwIfCancelled()
         if (!PaddleOcr.available()) throw TranslateException(App.str(R.string.err_ocr))
-        return paddle(bmp, cancel)
+        return paddle(bmp, px, cancel)
     }
 
-    /** PaddleOCR path: one line per detected box, icons and list markers trimmed the same way as before. */
-    private fun paddle(bmp: Bitmap, cancel: CancelToken): OcrResult {
-        debug.setLength(0)
+    /** PaddleOCR path: one line per detected box, icons and list markers trimmed. */
+    private fun paddle(bmp: Bitmap, px: PixelBuffer, cancel: CancelToken): OcrResult {
+        if (BuildConfig.DEBUG) debug.setLength(0)
         val lines = PaddleOcr.recognize(bmp, cancel)
-        debug.append(PaddleOcr.lastTiming).append('\n')
-        if (com.gaoqi.screentranslator.BuildConfig.DEBUG) lines.forEach { debug.append("R ").append(it.box.toShortString()).append(' ').append(it.script).append(' ').append("%.2f".format(it.score)).append(" [").append(it.text).append("]\n") }
+        if (BuildConfig.DEBUG) {
+            debug.append(PaddleOcr.lastTiming).append('\n')
+            lines.forEach { debug.append("R ").append(it.box.toShortString()).append(' ').append(it.script).append(' ').append("%.2f".format(it.score)).append(" [").append(it.text).append("]\n") }
+        }
         val out = ArrayList<OcrLine>()
         val medH = lines.map { it.box.height() }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
         lines.forEachIndexed { i, l ->
@@ -44,7 +54,7 @@ object OcrEngine {
             // A list marker ("2.▲", "•") stays on screen untouched; only the item text is translated.
             PADDLE_MARK.find(t)?.let { m ->
                 val rest = t.substring(m.value.length).trim()
-                if (rest.any { it.isLetter() }) markerEnd(bmp, box, m.value.trimEnd().length.toFloat() / t.length)?.let { x -> box = Rect(x, box.top, box.right, box.bottom); t = rest }
+                if (rest.any { it.isLetter() }) markerEnd(px, box, m.value.trimEnd().length.toFloat() / t.length)?.let { x -> box = Rect(x, box.top, box.right, box.bottom); t = rest }
             }
             t = stripMarks(t)
             // A lone Latin letter before non-Latin text ("Q 搜索设置项") is an icon the recogniser saw at the box's
@@ -52,171 +62,163 @@ object OcrEngine {
             val iconHead = ICON_HEAD.find(t)
             if (iconHead != null) t = t.substring(iconHead.value.length)
             if (!t.any { it.isLetter() }) return@forEachIndexed
-            IconTrim.trim(bmp, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) -> val t3 = stripMarks(t2); if (t3.any { it.isLetter() }) out += OcrLine(t3, lineBox(bmp, t3, b2), i, l.score, IconTrim.inkColor(bmp, b2)) }
+            IconTrim.trim(px, t, box, pixelsOnly = iconHead != null)?.let { (t2, b2) ->
+                val t3 = stripMarks(t2)
+                // Tiny low-confidence 1-char square blobs are usually emoji/icons misread as text (e.g. 😆 -> "山").
+                val isIconArtifact = t3.length == 1 && l.score < 0.82f && b2.width() <= b2.height() * 1.5f
+                if (t3.any { it.isLetter() } && !isIconArtifact) {
+                    val (eraseBox, fontLh) = lineBox(px, t3, b2)
+                    out += OcrLine(t3, eraseBox, i, l.score, IconTrim.inkColor(px, b2), fontLh)
+                }
+            }
         }
-        // Arabic, Thai and Devanagari: the on-device recognisers drop digits and Latin runs or misread marks,
-        // so such screens go to the vision model, which reads each box from the image itself.
-        // Any one real line in these scripts sends the whole screen there: no ratio to tune, and the vision model
-        // reads the rest of the screen (Chinese, Latin, numbers) just as well.
+        // Arabic, Thai, Devanagari and Vietnamese: on-device models either cannot read the script or drop
+        // stacked diacritics (making Vietnamese words lose vowels/tones), so these go to the vision model.
         val texts = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
         val vis = texts.count { t -> t.count { c -> VISION_SCRIPT.containsMatchIn(c.toString()) } >= 3 }
-        val garbled = vis >= 1
-        if (garbled) debug.append("vision-script lines ").append(vis).append('/').append(texts.size).append('\n')
-        return OcrResult(out, garbled)
+        val viChars = texts.sumOf { t -> VI_HINT.findAll(t).count() }
+        val unreadable = vis >= 1
+        val garbled = unreadable || viChars >= 2
+        if (garbled && BuildConfig.DEBUG) debug.append("vision-script lines ").append(vis).append('/').append(texts.size).append(" vi=").append(viChars).append('\n')
+        return OcrResult(out, garbled, geometricLayout = unreadable)
     }
 
     private val VISION_SCRIPT = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\u0E00-\\u0E7F\\u0900-\\u097F]")
+
+    private val VI_HINT = Regex("[\\u0102\\u0103\\u0110\\u0111\\u01A0\\u01A1\\u01AF\\u01B0\\u1EA0-\\u1EF9]")
 
     private val ICON_HEAD = Regex("^[A-Za-z]\\s+(?=[^\\x00-\\x7F])")
 
     private val PADDLE_MARK = Regex("^(\\d{1,3}[.)]\\s*[\u25b2\u25b4\u2022\u00b7]?|[\u25b2\u25b4\u2022\u00b7])\\s*(?=\\p{L})")
 
-    private fun overlapRatio(a: Rect, b: Rect): Float {
-        val w = min(a.right, b.right) - max(a.left, b.left)
-        val h = min(a.bottom, b.bottom) - max(a.top, b.top)
-        if (w <= 0 || h <= 0) return 0f
-        val smaller = min(a.width() * a.height(), b.width() * b.height()).coerceAtLeast(1)
-        return w.toFloat() * h / smaller
-    }
-
     /** x where the item text starts after a list marker that fills about [share] of element [e]: the end of the clear gap nearest that point. */
-    private fun markerEnd(bmp: Bitmap, e: Rect, share: Float): Int? {
-        val l = e.left.coerceIn(0, bmp.width - 1); val r = (e.right - 1).coerceIn(l, bmp.width - 1)
-        val t = e.top.coerceIn(0, bmp.height - 1); val b = (e.bottom - 1).coerceIn(t, bmp.height - 1)
-        val bg = bmp.getPixel(l, t)
-        fun d(a: Int, c: Int) = kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(c)) + kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(c)) + kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(c))
-        val busy = BooleanArray(r - l + 1) { i -> var y = t; var hit = false; while (y <= b) { if (d(bmp.getPixel(l + i, y), bg) > 80) { hit = true; break }; y += max(1, (b - t) / 16) }; hit }
+    private fun markerEnd(px: PixelBuffer, e: Rect, share: Float): Int? {
+        val l = e.left.coerceIn(0, px.width - 1); val r = (e.right - 1).coerceIn(l, px.width - 1)
+        val t = e.top.coerceIn(0, px.height - 1); val b = (e.bottom - 1).coerceIn(t, px.height - 1)
+        val bg = px.get(l, t)
+        val busy = BooleanArray(r - l + 1) { i ->
+            var y = t; var hit = false
+            while (y <= b) { if (PixelBuffer.dist(px.get(l + i, y), bg) > 80) { hit = true; break }; y += max(1, (b - t) / 16) }
+            hit
+        }
         val guess = (busy.size * share).toInt(); val reach = (busy.size * share * 1.8f).toInt().coerceAtMost(busy.size - 1)
         var best: Int? = null; var i = 1
         while (i <= reach) {
-            if (!busy[i] && busy[i - 1]) { var j = i; while (j < busy.size && !busy[j]) j++
-                if (j < busy.size && j - i >= 2 && (best == null || kotlin.math.abs(j - guess) < kotlin.math.abs(best - guess))) best = j; i = j } else i++
+            if (!busy[i] && busy[i - 1]) {
+                var j = i; while (j < busy.size && !busy[j]) j++
+                if (j < busy.size && j - i >= 2 && (best == null || kotlin.math.abs(j - guess) < kotlin.math.abs(best - guess))) best = j
+                i = j
+            } else i++
         }
         return best?.let { l + it }
     }
 
-    /** OCR of an unreadable script often starts or ends the box a letter early: grow it over adjoining ink (letter gaps only). */
-    private fun extendInk(bmp: Bitmap, b: Rect): Rect {
-        val h = b.height(); val t = b.top.coerceIn(0, bmp.height - 1); val bt = (b.bottom - 1).coerceIn(t, bmp.height - 1)
-        val bg = bgAround(bmp, b)
-        fun busy(x: Int): Boolean { var y = t; while (y <= bt) { val c = bmp.getPixel(x, y)
-            if (kotlin.math.abs(android.graphics.Color.red(c) - android.graphics.Color.red(bg)) + kotlin.math.abs(android.graphics.Color.green(c) - android.graphics.Color.green(bg)) + kotlin.math.abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(bg)) > 90) return true
-            y += 2 }; return false }
-        val maxGap = max(3, h / 2)
-        fun grow(start: Int, dir: Int): Int {
-            var x = start; var last = start; var gap = 0
-            while (x + dir in 0 until bmp.width && kotlin.math.abs(x - start) < h * 2) { x += dir; if (busy(x)) { last = x; gap = 0 } else if (++gap > maxGap) break }
-            return last
-        }
-        return Rect(grow(b.left, -1), b.top, grow(b.right - 1, 1) + 1, b.bottom)
-    }
-
-    /** An icon glued to the start of a box: a blob up to ~2.5 line heights wide, then a gap wider than any word space. */
-    private fun cutLeadingIcon(bmp: Bitmap, b: Rect): Rect {
-        val h = b.height(); if (b.width() < h * 3) return b
-        val t = b.top.coerceIn(0, bmp.height - 1); val bt = (b.bottom - 1).coerceIn(t, bmp.height - 1)
-        val bg = bgAround(bmp, b)
-        fun busy(x: Int): Boolean { var y = t; while (y <= bt) { val c = bmp.getPixel(x, y)
-            if (kotlin.math.abs(android.graphics.Color.red(c) - android.graphics.Color.red(bg)) + kotlin.math.abs(android.graphics.Color.green(c) - android.graphics.Color.green(bg)) + kotlin.math.abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(bg)) > 90) return true
-            y += max(1, h / 12) }; return false }
-        // A coloured icon right before the text (an orange "!", a blue badge): the gap may be as narrow as a
-        // word space, so cut when the leading blob's colour differs clearly from the text after it.
-        run {
-            var x0 = b.left; while (x0 < b.right && !busy(x0)) x0++
-            fun cd(a: Int, c: Int) = kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(c)) + kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(c)) + kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(c))
-            val sat = { c: Int -> max(android.graphics.Color.red(c), max(android.graphics.Color.green(c), android.graphics.Color.blue(c))) - min(android.graphics.Color.red(c), min(android.graphics.Color.green(c), android.graphics.Color.blue(c))) }
-            val lim = min(b.right - h, x0 + (h * 2.6f).toInt())
-            var x = x0; var head = 0
-            // Walk blob by blob (an icon's own white glyph splits it): stop at the first blob coloured like the text.
-            for (k in 0 until 6) {
-                while (x < b.right && busy(x)) x++
-                val gapStart = x
-                while (x < b.right && !busy(x)) x++
-                if (gapStart > lim || x >= b.right - h) break
-                if (k == 0) head = inkOn(bmp, Rect(x0, b.top, gapStart, b.bottom), bg)
-                if (sat(head) <= 80) break
-                var nx = x; while (nx < b.right && busy(nx)) nx++
-                val next = inkOn(bmp, Rect(x, b.top, nx, b.bottom), bg)
-                if (cd(head, next) > 150 && x - gapStart >= 3 && gapStart - x0 >= h / 2) return Rect(x, b.top, b.right, b.bottom)
-            }
-        }
-        var x = b.left + (h * 0.6f).toInt(); val end = min(b.right - (h * 1.2f).toInt(), b.left + (h * 3.2f).toInt())
-        var gap = 0
-        while (x < end) {
-            if (busy(x)) gap = 0 else if (++gap >= h * 0.5f) {
-                var nx = x; while (nx < b.right && !busy(nx)) nx++
-                return Rect(nx, b.top, b.right, b.bottom)
-            }
-            x++
-        }
-        return b
-    }
-
-    /** Most common colour in [r] that clearly differs from the line's own background [bg]. */
-    private fun inkOn(bmp: Bitmap, r: Rect, bg: Int): Int {
-        val c = HashMap<Int, Int>()
-        val l = r.left.coerceIn(0, bmp.width - 1); val rr = (r.right - 1).coerceIn(l, bmp.width - 1)
-        val t = r.top.coerceIn(0, bmp.height - 1); val b = (r.bottom - 1).coerceIn(t, bmp.height - 1)
-        for (y in t..b step max(1, (b - t) / 12)) for (x in l..rr step max(1, (rr - l) / 40)) {
-            val p = bmp.getPixel(x, y)
-            if (kotlin.math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(bg)) + kotlin.math.abs(android.graphics.Color.green(p) - android.graphics.Color.green(bg)) + kotlin.math.abs(android.graphics.Color.blue(p) - android.graphics.Color.blue(bg)) > 90) { val k = p and 0xE0E0E0; c[k] = (c[k] ?: 0) + 1 }
-        }
-        return (c.maxByOrNull { it.value }?.key ?: 0) or (0xFF shl 24)
-    }
-
-    /** Text over a photo: the rows just above and below the box have no dominant background colour. */
-    private fun noisy(bmp: Bitmap, b: Rect): Boolean {
-        val c = HashMap<Int, Int>(); var n = 0
-        for (y in intArrayOf(b.top - 3, b.bottom + 2)) { val yy = y.coerceIn(0, bmp.height - 1)
-            var x = b.left.coerceIn(0, bmp.width - 1); while (x < b.right.coerceAtMost(bmp.width)) { val k = bmp.getPixel(x, yy) and 0xE0E0E0; c[k] = (c[k] ?: 0) + 1; n++; x += 3 } }
-        return n > 10 && (c.values.maxOrNull() ?: 0) < n * 0.45f
-    }
-
-    /** Most common colour on the rows just above and below a box (an icon poking out of it doesn't win). */
     private val measure = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 100f }
 
     /**
-     * The detector's boxes carry a margin above and below the text (its unclip step), so their height overstates the
-     * font size. Measure the ink rows inside the box instead and convert them to the line height the renderer expects:
-     * the ink of this very text at a known size tells the font size, whatever mix of ascenders and descenders it has.
+     * Separates the erase box (covering all actual ink of the line so no original strokes leak out)
+     * from the estimated font line-height (reference glyph height implied by the core ink run).
      */
-    private fun lineBox(bmp: Bitmap, text: String, box: Rect): Rect {
-        if (box.height() < 8 || box.width() < box.height()) return box
+    private fun lineBox(px: PixelBuffer, text: String, box: Rect): Pair<Rect, Float> {
+        if (box.height() < 8 || box.width() < box.height()) return box to 0f
         // Scripts whose marks stack above and below (Thai, Devanagari, Arabic, Hebrew, Bengali) are sized by their
         // core band in the renderer; their detector box is the better input there.
-        if (text.any { it in '\u0590'..'\u06FF' || it in '\u0900'..'\u09FF' || it in '\u0E00'..'\u0E7F' }) return box
-        val bg = bgAround(bmp, box)
-        val l = box.left.coerceIn(0, bmp.width - 1); val r = (box.right - 1).coerceIn(l, bmp.width - 1)
-        val t = box.top.coerceIn(0, bmp.height - 1); val b = (box.bottom - 1).coerceIn(t, bmp.height - 1)
+        if (text.any { it in '\u0590'..'\u06FF' || it in '\u0900'..'\u09FF' || it in '\u0E00'..'\u0E7F' }) return box to 0f
+        val bg = bgAround(px, box)
+        val l = box.left.coerceIn(0, px.width - 1); val r = (box.right - 1).coerceIn(l, px.width - 1)
+        val t = box.top.coerceIn(0, px.height - 1); val b = (box.bottom - 1).coerceIn(t, px.height - 1)
         val step = max(1, (r - l) / 300)
-        fun inkRow(y: Int): Boolean { var n = 0; var x = l; while (x <= r) { val c = bmp.getPixel(x, y); if (abs(android.graphics.Color.red(c) - android.graphics.Color.red(bg)) + abs(android.graphics.Color.green(c) - android.graphics.Color.green(bg)) + abs(android.graphics.Color.blue(c) - android.graphics.Color.blue(bg)) > 90) { if (++n >= 2) return true }; x += step }; return false }
-        // Rows of ink, grouped into runs (letters' dots and tone marks join across small gaps); the longest run is
-        // this line — a neighbour's descender or digit poking into the margin stays out.
-        val rows = BooleanArray(b - t + 1) { inkRow(t + it) }
-        val join = max(2, (box.height() * 0.12f).toInt())
-        var bestA = -1; var bestB = -1; var a = -1; var last = -1
-        for (k in rows.indices) if (rows[k]) {
-            if (a < 0 || k - last - 1 > join) a = k
-            last = k
-            if (last - a > bestB - bestA) { bestA = a; bestB = last }
+        val rows = BooleanArray(b - t + 1) { row ->
+            val y = t + row
+            var n = 0; var x = l
+            while (x <= r) {
+                if (PixelBuffer.dist(px.get(x, y), bg) > 90) { if (++n >= 2) return@BooleanArray true }
+                x += step
+            }
+            false
         }
-        if (bestA < 0) return box
+        val join = max(2, (box.height() * 0.12f).toInt())
+        val runs = ArrayList<IntArray>()
+        var idx = 0
+        while (idx < rows.size) {
+            if (!rows[idx]) { idx++; continue }
+            var j = idx; var gap = 0; var end = idx
+            while (j < rows.size) {
+                if (rows[j]) { end = j; gap = 0 } else if (++gap > join) break
+                j++
+            }
+            runs += intArrayOf(idx, end)
+            idx = end + 1
+        }
+        if (runs.isEmpty()) return box to 0f
+        val maxRun = runs.maxOf { it[1] - it[0] + 1 }
+        val tallRuns = runs.filter { (it[1] - it[0] + 1) >= maxRun * 0.45f && (it[1] - it[0] + 1) >= box.height() * 0.25f }
+        // Multi-line merged detector box: preserve full vertical span so every line inside gets erased cleanly.
+        if (tallRuns.size >= 2) {
+            val fullTop = t + tallRuns.first()[0]
+            val fullBot = t + tallRuns.last()[1] + 1
+            return Rect(box.left, min(box.top, fullTop), box.right, max(box.bottom, fullBot)) to 0f
+        }
+        val main = runs.maxBy { it[1] - it[0] }
+        val bestA = main[0]; val bestB = main[1]
         val top = t + bestA; val bot = t + bestB
         val ink = bot - top + 1
-        if (ink < 4 || ink > box.height() * 0.98f) return box
+        if (ink < 4 || ink > box.height() * 0.98f) return box to 0f
+        // Expand erase bounds to include detached marks/dots belonging to this line without clipping ascenders/descenders.
+        val reach = max(3, ink / 4)
+        var eraseTop = top
+        for (k in (bestA - 1) downTo max(0, bestA - reach)) if (rows[k]) eraseTop = t + k
+        var eraseBot = bot
+        for (k in (bestB + 1)..min(rows.lastIndex, bestB + reach)) if (rows[k]) eraseBot = t + k
+
         val tb = Rect(); measure.getTextBounds(text, 0, text.length, tb)
         val ref = OverlayRenderer.refGlyphOf(text); val rb = Rect(); measure.getTextBounds(ref, 0, ref.length, rb)
-        if (tb.height() <= 0 || rb.height() <= 0) return box
-        // Line height the renderer reads: the reference glyph's height at the font size this ink implies.
+        if (tb.height() <= 0 || rb.height() <= 0) {
+            return Rect(box.left, eraseTop, box.right, eraseBot + 1) to 0f
+        }
         val lh = (ink * rb.height().toFloat() / tb.height()).coerceIn(ink * 0.6f, box.height().toFloat())
         val cy = (top + bot + 1) / 2f - (tb.exactCenterY() - rb.exactCenterY()) * ink / tb.height()
-        return Rect(box.left, (cy - lh / 2).toInt(), box.right, (cy + lh / 2).toInt())
+        val fontTop = (cy - lh / 2).toInt()
+        val fontBot = (cy + lh / 2).toInt()
+        val finalTop = min(eraseTop, fontTop).coerceAtLeast(box.top)
+        val finalBot = max(eraseBot + 1, fontBot).coerceAtMost(box.bottom)
+        val (tightL, tightR) = tightHorizontal(px, box.left, box.right, finalTop, finalBot, bg)
+        return Rect(tightL, finalTop, tightR, max(finalTop + 1, finalBot)) to lh
     }
 
-    private fun bgAround(bmp: Bitmap, b: Rect): Int {
+    /** Trims detector unclip horizontal margin while preserving every glyph pixel. */
+    private fun tightHorizontal(px: PixelBuffer, left: Int, right: Int, top: Int, bottom: Int, bg: Int): Pair<Int, Int> {
+        val l = left.coerceIn(0, px.width - 1); val r = (right - 1).coerceIn(l, px.width - 1)
+        val t = top.coerceIn(0, px.height - 1); val b = (bottom - 1).coerceIn(t, px.height - 1)
+        val step = max(1, (b - t) / 16)
+        fun hasInk(x: Int): Boolean {
+            var y = t
+            while (y <= b) { if (PixelBuffer.dist(px.get(x, y), bg) > 75) return true; y += step }
+            return false
+        }
+        val maxTrim = min((r - l) / 3, max(4, (b - t + 1)))
+        var nl = l
+        while (nl < l + maxTrim && !hasInk(nl)) nl++
+        var nr = r
+        while (nr > r - maxTrim && !hasInk(nr)) nr--
+        if (!hasInk(nl)) nl = l
+        if (!hasInk(nr)) nr = r
+        if (nr == r && hasInk(r)) {
+            val lim = min(px.width - 1, r + max(4, (b - t + 1) / 2))
+            var x = r
+            while (x < lim && hasInk(x + 1)) x++
+            if (x > r && x < lim) nr = x
+        }
+        return if (nr - nl >= 3) nl to (nr + 1) else left to right
+    }
+
+    private fun bgAround(px: PixelBuffer, b: Rect): Int {
         val c = HashMap<Int, Int>()
-        for (y in intArrayOf(b.top - 3, b.bottom + 2)) { val yy = y.coerceIn(0, bmp.height - 1)
-            var x = b.left.coerceIn(0, bmp.width - 1); while (x < b.right.coerceAtMost(bmp.width)) { val k = bmp.getPixel(x, yy) and 0xF8F8F8; c[k] = (c[k] ?: 0) + 1; x += 3 } }
+        val l = b.left.coerceIn(0, px.width - 1); val r = b.right.coerceAtMost(px.width)
+        for (y in intArrayOf(b.top - 3, b.bottom + 2)) {
+            val yy = y.coerceIn(0, px.height - 1)
+            var x = l; while (x < r) { val k = px.get(x, yy) and 0xF8F8F8; c[k] = (c[k] ?: 0) + 1; x += 3 }
+        }
         return (c.maxByOrNull { it.value }?.key ?: 0) or (0xFF shl 24)
     }
 
@@ -235,5 +237,4 @@ object OcrEngine {
             Regex("^\\d[月日号年个次点岁]").find(s) == null) s = s.substring(1)
         return s
     }
-
 }

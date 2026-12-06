@@ -23,12 +23,6 @@ class BubbleView(
         color = Design.BUBBLE
         setShadowLayer(context.dp(6f), 0f, context.dp(2f), 0x33000000)
     }
-    private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; color = Design.ACCENT; strokeWidth = context.dp(1.8f)
-    }
-    private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Design.ACCENT; textAlign = Paint.Align.CENTER; textSize = context.dp(15f); typeface = Design.MEDIUM
-    }
     private val mark = android.graphics.Path().apply {
         addRoundRect(RectF(33f, 33f, 75f, 44f), 5.5f, 5.5f, android.graphics.Path.Direction.CW)
         addRoundRect(RectF(48.5f, 33f, 59.5f, 76f), 5.5f, 5.5f, android.graphics.Path.Direction.CW)
@@ -48,7 +42,6 @@ class BubbleView(
         val scale = if (isPressed) 0.94f else 1f
         c.save(); c.scale(scale, scale, cx, cy)
         c.drawCircle(cx, cy, r, disc)
-        val f = context.dp(10.5f)
         // Brand mark (same as the app icon): T with a tap dot, scaled from the 108-unit icon grid.
         val u = context.dp(26f) / 54f
         c.save(); c.translate(cx - 54f * u, cy - 54f * u); c.scale(u, u)

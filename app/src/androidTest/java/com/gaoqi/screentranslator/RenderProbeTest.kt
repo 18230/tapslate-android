@@ -22,7 +22,9 @@ class RenderProbeTest {
             val src = BitmapFactory.decodeFile(f.absolutePath)
             android.util.Log.i("PROBE", "start ${f.name}")
             val t0 = System.currentTimeMillis()
-            val out = runCatching { LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), 100) }.recoverCatching { LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), 100) }.getOrElse { android.util.Log.i("PROBE", "FAIL ${f.name} $it"); return@forEach }
+            val skipTop = (src.height * 0.042f).toInt()
+            val skipBottom = (src.height * 0.025f).toInt()
+            val out = runCatching { LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), skipTop, skipBottom) }.recoverCatching { LlmOverlayProvider.translateBitmap(src, lang, cfg, CancelToken(), skipTop, skipBottom) }.getOrElse { android.util.Log.i("PROBE", "FAIL ${f.name} $it"); return@forEach }
             android.util.Log.i("PROBE", "${f.name} ${System.currentTimeMillis() - t0}ms")
             File(dir, f.name.replaceFirst("in_", "log_").replace(".png", ".txt")).writeText(LlmOverlayProvider.lastDebug)
             com.gaoqi.screentranslator.translate.llm.LlmClient.lastVisionJpeg?.let { File(dir, f.name.replaceFirst("in_", "vis_").replace(".png", ".jpg")).writeBytes(it); File(dir, f.name.replaceFirst("in_", "raw_").replace(".png", ".txt")).writeText(com.gaoqi.screentranslator.translate.llm.LlmClient.lastRaw); com.gaoqi.screentranslator.translate.llm.LlmClient.lastVisionJpeg = null }

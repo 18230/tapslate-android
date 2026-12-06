@@ -78,4 +78,8 @@
     <string name="hide_key">Masquer la clé</string>
     <string name="lang_no_match">Aucune langue ne correspond à « %1$s ».\nVérifiez l\'orthographe ou essayez un autre nom.</string>
     <string name="lang_clear">Effacer</string>
+    <string name="test_connection">Tester la connexion</string>
+    <string name="testing_connection">Test en cours…</string>
+    <string name="test_success">Connecté (%1$d ms)</string>
+    <string name="err_llm_url">Veuillez saisir une URL de point de terminaison http(s) valide.</string>
 </resources>

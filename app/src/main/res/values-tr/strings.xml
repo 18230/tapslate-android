@@ -78,4 +78,8 @@
     <string name="hide_key">Anahtarı gizle</string>
     <string name="lang_no_match">“%1$s” ile eşleşen dil yok.\nYazımı kontrol edin veya başka bir ad deneyin.</string>
     <string name="lang_clear">Temizle</string>
+    <string name="test_connection">Bağlantıyı test et</string>
+    <string name="testing_connection">Test ediliyor…</string>
+    <string name="test_success">Bağlandı (%1$d ms)</string>
+    <string name="err_llm_url">Lütfen geçerli bir http(s) uç nokta URL\'si girin.</string>
 </resources>

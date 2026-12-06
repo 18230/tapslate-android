@@ -78,4 +78,8 @@
     <string name="hide_key">Sembunyikan kunci</string>
     <string name="lang_no_match">Tidak ada bahasa yang cocok dengan “%1$s”.\nPeriksa ejaan atau coba nama lain.</string>
     <string name="lang_clear">Hapus</string>
+    <string name="test_connection">Uji koneksi</string>
+    <string name="testing_connection">Menguji…</string>
+    <string name="test_success">Terhubung (%1$d md)</string>
+    <string name="err_llm_url">Masukkan URL endpoint http(s) yang valid.</string>
 </resources>

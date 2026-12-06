@@ -78,4 +78,8 @@
     <string name="hide_key">隱藏金鑰</string>
     <string name="lang_no_match">找不到「%1$s」\n請檢查拼字，或換個名稱試試</string>
     <string name="lang_clear">清除</string>
+    <string name="test_connection">測試連線</string>
+    <string name="testing_connection">測試中…</string>
+    <string name="test_success">連線成功（%1$d ms）</string>
+    <string name="err_llm_url">請輸入有效的 http(s) 端點網址。</string>
 </resources>

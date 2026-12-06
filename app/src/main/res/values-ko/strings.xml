@@ -78,4 +78,8 @@
     <string name="hide_key">키 숨기기</string>
     <string name="lang_no_match">‘%1$s’와(과) 일치하는 언어가 없습니다\n철자를 확인하거나 다른 이름으로 검색해 보세요</string>
     <string name="lang_clear">지우기</string>
+    <string name="test_connection">연결 테스트</string>
+    <string name="testing_connection">테스트 중…</string>
+    <string name="test_success">연결됨 (%1$d ms)</string>
+    <string name="err_llm_url">유효한 http(s) 엔드포인트 URL을 입력하세요.</string>
 </resources>

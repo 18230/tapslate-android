@@ -52,6 +52,16 @@ interface ImageTranslationProvider {
     fun isConfigured(config: Map<String, String>): Boolean =
         configFields.filter { it.required }.all { !config[it.key].isNullOrBlank() }
 
-    /** Blocking, run off the main thread. [skipTop] px at the top (status bar) are left untouched. */
-    fun translateBitmap(src: Bitmap, targetCode: String, config: Map<String, String>, cancel: CancelToken, skipTop: Int): Bitmap
+    /** Verifies credentials and connectivity off the main thread; returns round-trip latency in ms or throws [TranslateException]. */
+    fun testConnection(config: Map<String, String>, cancel: CancelToken): Long = 0L
+
+    /** Blocking, run off the main thread. [skipTop] px at top and [skipBottom] px at bottom are left untouched. */
+    fun translateBitmap(
+        src: Bitmap,
+        targetCode: String,
+        config: Map<String, String>,
+        cancel: CancelToken,
+        skipTop: Int,
+        skipBottom: Int = 0,
+    ): Bitmap
 }

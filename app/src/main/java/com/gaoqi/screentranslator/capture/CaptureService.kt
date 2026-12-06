@@ -115,6 +115,8 @@ class CaptureService : Service() {
         grabber = ScreenGrabber(this, p, Handler(thread.looper)).also { it.start() }
         isRunning = true
         showBubble()
+        sendBroadcast(Intent(MainActivity.ACTION_STATE_CHANGED).setPackage(packageName))
+        worker.execute { com.gaoqi.screentranslator.translate.llm.PaddleOcr.warm() }
     }
 
     // ---------- bubble ----------
@@ -227,9 +229,11 @@ class CaptureService : Service() {
         val config = settings.config(provider)
         val target = settings.target(provider)
         val started = android.os.SystemClock.uptimeMillis()
+        val top = statusBarHeight()
+        val bottom = navBarHeight()
         worker.execute {
             val outcome = runCatching {
-                provider.translateBitmap(frame, target, config, token, statusBarHeight())
+                provider.translateBitmap(frame, target, config, token, top, bottom)
             }
             // Let the sweep complete at least one pass so the animation never flashes.
             val wait = 900 - (android.os.SystemClock.uptimeMillis() - started)
@@ -257,6 +261,20 @@ class CaptureService : Service() {
     private fun statusBarHeight(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dpi(24f)
+    }
+
+    private fun navBarHeight(): Int {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return wm.currentWindowMetrics.windowInsets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+        }
+        val real = Point(); val usable = Point()
+        @Suppress("DEPRECATION") run {
+            wm.defaultDisplay.getRealSize(real)
+            wm.defaultDisplay.getSize(usable)
+        }
+        if (real.y <= usable.y) return 0
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
     private fun finishCapture(frame: Bitmap?) {

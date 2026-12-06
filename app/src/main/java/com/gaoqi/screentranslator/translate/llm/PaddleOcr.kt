@@ -24,9 +24,10 @@ object PaddleOcr {
     class Line(val text: String, val box: Rect, val score: Float, val script: String)
 
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
-    private val sessions = HashMap<String, OrtSession>()
+    private val sessions = LinkedHashMap<String, OrtSession>(4, 0.75f, true)
     private val dicts = HashMap<String, Array<String>>()
     val SCRIPTS = listOf("korean", "eslav", "th", "arabic", "devanagari")
+    private const val MAX_SCRIPT_SESSIONS = 1
     var lastTiming = ""
     /** Test-only overrides from files/ocr_cfg (key=value lines); absent in normal use. */
     private val cfgMap: Map<String, String> by lazy {
@@ -41,11 +42,22 @@ object PaddleOcr {
 
     @Synchronized private fun session(name: String): OrtSession = sessions.getOrPut(name) {
         val bytes = App.ctx.assets.open("ocr/$name.onnx").use { it.readBytes() }
-        val opts = OrtSession.SessionOptions().apply {
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(if (name == "det") 4 else cfg("threads")?.toIntOrNull() ?: 2) // XNNPACK crashed in ORT 1.20 on this model (SIGSEGV)
+        OrtSession.SessionOptions().use { opts ->
+            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            opts.setIntraOpNumThreads(if (name == "det") 4 else cfg("threads")?.toIntOrNull() ?: 2) // XNNPACK crashed in ORT 1.20 on this model (SIGSEGV)
+            env.createSession(bytes, opts)
         }
-        env.createSession(bytes, opts)
+    }
+
+    /** Keeps det + main loaded and evicts older script recognisers so background RAM stays small. */
+    @Synchronized private fun trimScriptSessions(keep: String?) {
+        val core = setOf("det", "rec_$mainName")
+        val extras = sessions.keys.filter { it !in core && it != keep?.let { s -> "rec_$s" } }
+        val drop = (extras.size - (if (keep == null) MAX_SCRIPT_SESSIONS else MAX_SCRIPT_SESSIONS - 1)).coerceAtLeast(0)
+        for (i in 0 until drop) {
+            val k = extras[i]
+            sessions.remove(k)?.let { runCatching { it.close() } }
+        }
     }
 
     @Synchronized private fun dict(name: String): Array<String> = dicts.getOrPut(name) {
@@ -53,15 +65,13 @@ object PaddleOcr {
         (listOf("") + chars + listOf(" ")).toTypedArray()
     }
 
-    /** Loads the detector and main recogniser ahead of the first scan. */
+    /** Loads only the detector and main recogniser; extra scripts load lazily when actually seen on screen. */
     fun warm() {
         runCatching { session("det"); session("rec_$mainName"); dict("rec_$mainName") }
-        // Script recognisers load in the background too, so the first Russian or Thai page doesn't pay for it.
-        SCRIPTS.forEach { s -> runCatching { session("rec_$s"); dict("rec_$s") } }
+        lastScript?.let { s -> runCatching { session("rec_$s"); dict("rec_$s") } }
     }
     private val workers by lazy { cfg("workers")?.toIntOrNull() ?: 4 }
     private val batchN by lazy { cfg("batch")?.toIntOrNull() ?: 4 }
-    private val trialPool by lazy { java.util.concurrent.Executors.newFixedThreadPool(5) }
     private val pool by lazy { java.util.concurrent.Executors.newFixedThreadPool(workers) }
 
     fun recognize(bmp: Bitmap, cancel: CancelToken): List<Line> {
@@ -85,7 +95,7 @@ object PaddleOcr {
             val badK = probe.indices.filter { k -> looksBad(Line(pr[k].first, clipped[probe[k]], pr[k].second, "main")) || pq[k] < 0.6 }
             if (badK.size >= 2) {
                 cancel.throwIfCancelled()
-                val best = pickScript(bmp, clipped, badK.map { probe[it] }, badK.map { pq[it] }.average())
+                val best = pickScript(bmp, clipped, badK.map { probe[it] }, badK.map { pq[it] }.average(), cancel)
                 tSample = SystemClock.elapsedRealtime()
                 if (best != null) {
                     early = true; picked = best
@@ -125,7 +135,7 @@ object PaddleOcr {
                 cancel.throwIfCancelled()
                 val byW = badLong.sortedBy { boxes[it].width() }
                 val sample = listOf(byW[byW.size / 2], byW.last()).distinct()
-                val best = pickScript(bmp, boxes, sample, sample.map { quality(res[it].text, res[it].score, boxes[it]) }.average())
+                val best = pickScript(bmp, boxes, sample, sample.map { quality(res[it].text, res[it].score, boxes[it]) }.average(), cancel)
                 tSample = SystemClock.elapsedRealtime()
                 if (best != null) {
                     picked = best
@@ -145,24 +155,44 @@ object PaddleOcr {
             }
         }
         val t3 = SystemClock.elapsedRealtime()
+        trimScriptSessions(if (picked == "-") lastScript else picked)
         lastTiming = "det=${t1 - t0}ms rec=${t2 - t1}ms script[$picked${if (early) ",early" else ""}]=${t3 - t2}ms(pick ${if (tSample > 0) tSample - t1 else 0}) probe=$tProbe all=$tAll trials=$trialLog reread=$reread boxes=${boxes.size}"
         return res
     }
 
     private fun clip(b: Rect): Rect = Rect(b.left, b.top, minOf(b.right, b.left + b.height() * 10), b.bottom)
 
-    /** Tries every script model side by side on the sample lines; returns the one that reads them clearly better. */
-    private fun pickScript(bmp: Bitmap, boxes: List<Rect>, sample: List<Int>, mainScore: Double): String? {
+    private fun nativeChar(model: String, c: Char): Boolean = when (model) {
+        "korean" -> c in '\uAC00'..'\uD7AF' || c in '\u1100'..'\u11FF' || c in '\u3130'..'\u318F'
+        "eslav" -> c in '\u0400'..'\u04FF'
+        "th" -> c in '\u0E00'..'\u0E7F'
+        "arabic" -> c in '\u0600'..'\u06FF' || c in '\u0750'..'\u077F' || c in '\u08A0'..'\u08FF'
+        "devanagari" -> c in '\u0900'..'\u097F'
+        else -> c.isLetter()
+    }
+
+    /** Tries script models on sample lines (lastScript first) and stops early only on a genuine native-script match. */
+    private fun pickScript(bmp: Bitmap, boxes: List<Rect>, sample: List<Int>, mainScore: Double, cancel: CancelToken): String? {
         var best: String? = null; var bestScore = mainScore + 0.1
         trialLog = "n${sample.size} "
         val tryOrder = (listOfNotNull(lastScript) + SCRIPTS).distinct()
-        val tt = SystemClock.elapsedRealtime()
-        val trials = tryOrder.map { s -> trialPool.submit<Double> {
-            val r = rec(bmp, sample.map { boxes[it] }, s)
-            synchronized(this) { trialLog += "$s:${SystemClock.elapsedRealtime() - tt} " }
-            r.indices.map { quality(r[it].first, r[it].second, boxes[sample[it]]) }.average()
-        } }
-        tryOrder.forEachIndexed { k, s -> val q = trials[k].get(); if (q > bestScore) { best = s; bestScore = q } }
+        val sampleBoxes = sample.map { boxes[it] }
+        for (s in tryOrder) {
+            cancel.throwIfCancelled()
+            val tt = SystemClock.elapsedRealtime()
+            val r = rec(bmp, sampleBoxes, s)
+            val rawQ = r.indices.map { quality(r[it].first, r[it].second, sampleBoxes[it]) }.average()
+            val totalChars = r.sumOf { p -> p.first.count { !it.isWhitespace() } }.coerceAtLeast(1)
+            val nativeChars = r.sumOf { p -> p.first.count { nativeChar(s, it) } }
+            val nativeRatio = nativeChars.toDouble() / totalChars
+            // Discount models that hallucinate ASCII look-alikes (e.g. korean reading Cyrillic as Latin).
+            val q = if (nativeRatio < 0.15) rawQ * 0.55 else rawQ
+            trialLog += "$s:${SystemClock.elapsedRealtime() - tt} "
+            if (q > bestScore) {
+                best = s; bestScore = q
+                if (nativeRatio >= 0.35 && q >= 0.82 && q > mainScore + 0.25) break
+            }
+        }
         if (best != null) lastScript = best
         return best
     }

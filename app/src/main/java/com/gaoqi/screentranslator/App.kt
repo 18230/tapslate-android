@@ -10,7 +10,8 @@ class App : Application() {
     companion object {
         lateinit var ctx: Context
             private set
-        fun str(id: Int, vararg args: Any): String = ctx.getString(id, *args)
+        fun str(id: Int, vararg args: Any): String =
+            if (::ctx.isInitialized) ctx.getString(id, *args) else ""
     }
 
     override fun attachBaseContext(base: Context) { super.attachBaseContext(AppLocale.wrap(base)) }
@@ -19,7 +20,6 @@ class App : Application() {
         super.onCreate()
         ctx = this
         Design.update(this)
-        Thread { com.gaoqi.screentranslator.translate.llm.PaddleOcr.warm() }.start()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

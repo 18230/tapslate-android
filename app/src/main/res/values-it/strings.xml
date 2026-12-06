@@ -78,4 +78,8 @@
     <string name="hide_key">Nascondi chiave</string>
     <string name="lang_no_match">Nessuna lingua corrisponde a «%1$s».\nControlla l\'ortografia o prova un altro nome.</string>
     <string name="lang_clear">Cancella</string>
+    <string name="test_connection">Verifica connessione</string>
+    <string name="testing_connection">Verifica in corso…</string>
+    <string name="test_success">Connesso (%1$d ms)</string>
+    <string name="err_llm_url">Inserisci un URL endpoint http(s) valido.</string>
 </resources>

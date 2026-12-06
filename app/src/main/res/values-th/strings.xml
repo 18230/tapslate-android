@@ -78,4 +78,8 @@
     <string name="hide_key">ซ่อนคีย์</string>
     <string name="lang_no_match">ไม่พบภาษาที่ตรงกับ “%1$s”\nตรวจสอบการสะกดหรือลองชื่ออื่น</string>
     <string name="lang_clear">ล้าง</string>
+    <string name="test_connection">ทดสอบการเชื่อมต่อ</string>
+    <string name="testing_connection">กำลังทดสอบ…</string>
+    <string name="test_success">เชื่อมต่อแล้ว (%1$d ms)</string>
+    <string name="err_llm_url">โปรดป้อน URL ปลายทาง http(s) ที่ถูกต้อง</string>
 </resources>

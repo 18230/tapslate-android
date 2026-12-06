@@ -78,4 +78,8 @@
     <string name="hide_key">キーを隠す</string>
     <string name="lang_no_match">「%1$s」に一致する言語はありません\nつづりを確認するか、別の名前でお試しください</string>
     <string name="lang_clear">クリア</string>
+    <string name="test_connection">接続をテスト</string>
+    <string name="testing_connection">テスト中…</string>
+    <string name="test_success">接続成功（%1$d ms）</string>
+    <string name="err_llm_url">有効な http(s) エンドポイント URL を入力してください。</string>
 </resources>

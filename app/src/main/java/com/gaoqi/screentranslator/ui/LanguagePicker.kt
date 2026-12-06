@@ -41,9 +41,7 @@ object LanguagePicker {
         if (code.isEmpty()) return ""
         val ui = Locale.getDefault()
         val loc = Locale.forLanguageTag(code)
-        val name = when (code) {
-            else -> loc.getDisplayName(ui) // zh-Hans → "中文 (简体)" / "Chinese (Simplified)"
-        }
+        val name = loc.getDisplayName(ui) // zh-Hans → "中文 (简体)" / "Chinese (Simplified)"
         return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(ui) else it.toString() }
     }
 

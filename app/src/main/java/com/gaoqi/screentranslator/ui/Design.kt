@@ -41,7 +41,6 @@ object Design {
     private fun pick(day: Long, dark: Long) = (if (night) dark else day).toInt()
 
     val ACCENT get() = pick(0xFF2F6BFF, 0xFF5B8CFF)
-    val ACCENT_PRESSED get() = pick(0xFF1F55E0, 0xFF4677F0)
     val ACCENT_SOFT get() = pick(0xFFEAF0FF, 0xFF1D2A4A)
     val BG get() = pick(0xFFF4F5F7, 0xFF0E0F12)
     val SURFACE get() = pick(0xFFFFFFFF, 0xFF1A1C20)
@@ -51,7 +50,6 @@ object Design {
     val LINE get() = pick(0xFFE9EBEF, 0xFF2A2D33)
     val FIELD get() = pick(0xFFF4F5F7, 0xFF24272C)
     val SUCCESS get() = pick(0xFF18A058, 0xFF34C77B)
-    val SUCCESS_SOFT get() = pick(0xFFE7F6EE, 0xFF15301F)
     val DANGER get() = pick(0xFFE5484D, 0xFFFF6369)
     val DANGER_SOFT get() = pick(0xFFFDECEC, 0xFF3A1D1F)
     /** The floating bubble stays light on every background so it is always easy to find. */

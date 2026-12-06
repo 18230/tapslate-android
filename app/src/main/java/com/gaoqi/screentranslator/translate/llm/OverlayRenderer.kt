@@ -3,13 +3,16 @@ package com.gaoqi.screentranslator.translate.llm
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.gaoqi.screentranslator.BuildConfig
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -26,6 +29,7 @@ object OverlayRenderer {
         val fill: RectF,
         val uniform: Boolean,
         val bg: Int,
+        val bgBottom: Int,
         val layout: StaticLayout,
         val x: Float,
         val y: Float,
@@ -34,14 +38,13 @@ object OverlayRenderer {
     )
 
     val errors = java.util.Collections.synchronizedList(ArrayList<String>())
-    @Volatile private var inkMedian = 0f
 
     /** Height of a row's core band (x-height for Latin/Cyrillic, consonant body for Thai): rows dense with ink. */
-    private fun coreHeight(src: Bitmap, b: Rect, bg: Int): Int {
-        val t = b.top.coerceIn(0, src.height - 1); val bt = (b.bottom - 1).coerceIn(t, src.height - 1)
-        val l = b.left.coerceIn(0, src.width - 1); val r = (b.right - 1).coerceIn(l, src.width - 1)
+    private fun coreHeight(px: PixelBuffer, b: Rect, bg: Int): Int {
+        val t = b.top.coerceIn(0, px.height - 1); val bt = (b.bottom - 1).coerceIn(t, px.height - 1)
+        val l = b.left.coerceIn(0, px.width - 1); val r = (b.right - 1).coerceIn(l, px.width - 1)
         val step = max(1, (r - l) / 200)
-        val cnt = IntArray(bt - t + 1) { i -> var n = 0; var x = l; while (x <= r) { if (dist(src.getPixel(x, t + i), bg) > 70) n++; x += step }; n }
+        val cnt = IntArray(bt - t + 1) { i -> var n = 0; var x = l; while (x <= r) { if (PixelBuffer.dist(px.get(x, t + i), bg) > 70) n++; x += step }; n }
         val peak = cnt.maxOrNull() ?: return 0
         if (peak == 0) return 0
         val rows = cnt.indices.filter { cnt[it] >= peak * 0.45f }
@@ -57,9 +60,16 @@ object OverlayRenderer {
         else -> null
     }
 
-    fun render(src: Bitmap, paras: List<Para>, translations: List<String>): Bitmap {
+    fun render(
+        src: Bitmap,
+        paras: List<Para>,
+        translations: List<String>,
+        px: PixelBuffer = PixelBuffer(src),
+        skipBottom: Int = 0,
+        skipTop: Int = 0,
+    ): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
-        snapColumns(paras)
+        snapColumns(px, paras)
         // Right-to-left source translated into a left-to-right language: each paragraph reflows from the left edge
         // of its text column (the leftmost line of the RTL paragraphs that share its right edge nearby), the way a
         // native left-to-right page would set it; vertical positions and gaps stay as they were.
@@ -86,22 +96,59 @@ object OverlayRenderer {
             if (col.size == 1 && paras[start].lines.size < 2) continue
             col.forEach { paras[it].reflowLeft = left }
         }
-        val metrics = paras.map { measure(src, it) }
-        val fgs = paras.map { foreground(src, it, background(src, RectF(it.box)).first) }
+        val metrics = paras.map { measure(px, it) }
+        val fgs = paras.map { foreground(px, it, sampleBackground(px, it.box).bg) }
         val inkColors = fgs.map { it.first }
         // Read by the model (Thai, Cyrillic…): weight is judged against the screen's own typical text.
         // Dense scripts (CJK, Thai, Cyrillic) look "heavy" even at regular weight, so the absolute density alone
         // marks whole lists bold: weight is always judged against the screen's own typical text when there is enough of it.
-        inkMedian = if (paras.size >= 4 || paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
+        val inkMedian = if (paras.size >= 4 || paras.any { it.readText != null }) fgs.map { it.second }.sorted().let { it[it.size / 2] } else 0f
         val norm = harmonizedLineHeights(metrics.map { it.first }, paras, inkColors)
+        val styleRtl = BooleanArray(paras.size) { LayoutGrouper.isRtl(paras[it].readText ?: paras[it].text) }
+        // Group paragraphs with matching normalized height, ink colour (continuous metric distance), and direction.
+        val styleId = IntArray(paras.size) { -1 }
+        var nextStyle = 0
+        for (i in paras.indices) {
+            if (styleId[i] >= 0) continue
+            val sid = nextStyle++
+            styleId[i] = sid
+            val bfs = ArrayList<Int>(8).apply { add(i) }
+            var head = 0
+            while (head < bfs.size) {
+                val u = bfs[head++]
+                for (v in paras.indices) {
+                    if (styleId[v] >= 0 || styleRtl[v] != styleRtl[u]) continue
+                    val hi = max(norm[u], norm[v]); val lo = min(norm[u], norm[v])
+                    if (lo > 0f && hi <= lo * 1.08f && dist(inkColors[u], inkColors[v]) < 75) {
+                        styleId[v] = sid
+                        bfs += v
+                    }
+                }
+            }
+        }
+        val key = styleId.map { it.toString() }
+        fun boldOf(ink: Float) = ink >= 0.36f || (ink > 0.28f && (inkMedian == 0f || ink > inkMedian * 1.18f))
+        val groupBold = HashMap<String, Boolean>()
+        key.distinct().forEach { k ->
+            val idxs = paras.indices.filter { key[it] == k }
+            if (idxs.size >= 2) {
+                val medInk = idxs.map { fgs[it].second }.sorted()[idxs.size / 2]
+                groupBold[k] = boldOf(medInk)
+            }
+        }
+        val isBold = BooleanArray(paras.size) { i ->
+            groupBold[key[i]] ?: boldOf(fgs[i].second)
+        }
         fun planOf(i: Int, cap: Float, floor: Float = 0f): Plan? {
             val t = translations.getOrNull(i)?.trim().orEmpty()
-            return if (t.isEmpty() || t.none { it.isLetter() } || same(t, paras[i].text) || same(t, paras[i].readText.orEmpty())) null else runCatching { plan(src, paras[i], t, paras, norm[i], metrics[i], cap, floor) }.onFailure { errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }.getOrNull()
+            return if (t.isEmpty() || t.none { it.isLetter() } || same(t, paras[i].text) || same(t, paras[i].readText.orEmpty())) null
+            else runCatching { plan(px, paras[i], t, paras, norm[i], metrics[i], isBold[i], skipTop, skipBottom, cap, floor) }
+                .onFailure { if (BuildConfig.DEBUG) errors += "${paras[i].text}: ${it.stackTraceToString().take(600)}" }
+                .getOrNull()
         }
         val first = paras.indices.map { planOf(it, Float.MAX_VALUE) }
         // Same style on screen (same line height, same text colour) -> same size after translation: a paragraph
         // whose translation happens to fit larger is brought down to its group's median size.
-        val key = paras.indices.map { "${norm[it].roundToInt()}:${inkColors[it] and 0xC0C0C0}" }
         // One size per style: every paragraph that looked the same on screen (same line height, same ink colour)
         // is drawn at one size, the smallest any of them needed to fit, so a short line never stands out larger
         // than the long ones next to it. A lone outlier that had to shrink hard (< 80% of the group's median) does
@@ -145,7 +192,12 @@ object OverlayRenderer {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         // Erase everything first so one paragraph's text is never painted over by a neighbour's fill.
         plans.forEach { p ->
-            fillPaint.color = if (p.uniform) p.bg else p.bg or (0xFF shl 24)
+            if (p.bgBottom != p.bg && PixelBuffer.dist(p.bg, p.bgBottom) >= 14) {
+                fillPaint.shader = LinearGradient(0f, p.fill.top, 0f, p.fill.bottom, p.bg, p.bgBottom, Shader.TileMode.CLAMP)
+            } else {
+                fillPaint.shader = null
+                fillPaint.color = p.bg or (0xFF shl 24)
+            }
             if (p.uniform) canvas.drawRect(p.fill, fillPaint) else canvas.drawRoundRect(p.fill, p.radius, p.radius, fillPaint)
         }
         plans.forEach { p ->
@@ -159,18 +211,18 @@ object OverlayRenderer {
      * lines as one box, or a box inflated by an icon glued to the label. Rows are profiled over the right
      * part of each box (icons sit on the left).
      */
-    private fun measure(src: Bitmap, p: Para): Pair<Float, Int> {
+    private fun measure(px: PixelBuffer, p: Para): Pair<Float, Int> {
         val heights = ArrayList<Float>(); var count = 0
         for (line in p.lines) {
             val b = line.box; val h = b.height()
-            val bg = background(src, RectF(b)).first
-            val x0 = (b.left + b.width() * 0.3f).toInt().coerceIn(0, src.width - 1)
-            val x1 = (b.right - 1).coerceIn(x0, src.width - 1)
-            val t = b.top.coerceIn(0, src.height - 1); val bt = (b.bottom - 1).coerceIn(t, src.height - 1)
+            val bg = sampleBackground(px, b).bg
+            val x0 = (b.left + b.width() * 0.3f).toInt().coerceIn(0, px.width - 1)
+            val x1 = (b.right - 1).coerceIn(x0, px.width - 1)
+            val t = b.top.coerceIn(0, px.height - 1); val bt = (b.bottom - 1).coerceIn(t, px.height - 1)
             val step = max(1, (x1 - x0) / 150)
             val rows = BooleanArray(bt - t + 1) { i ->
                 var x = x0; var n = 0
-                while (x <= x1) { if (dist(src.getPixel(x, t + i), bg) > 70) n++; x += step }
+                while (x <= x1) { if (PixelBuffer.dist(px.get(x, t + i), bg) > 70) n++; x += step }
                 n >= 2
             }
             // Runs of inked rows, merging gaps of 1–2 px (anti-aliasing, accents).
@@ -186,11 +238,11 @@ object OverlayRenderer {
             val maxRun = tall.maxOrNull() ?: h.toFloat()
             val real = tall.filter { it >= maxRun * 0.45f }
             // Two visual lines only when both runs are full text lines (each at least ~40% of the box).
-            val k = if (real.size >= 2 && real.all { it >= h * 0.3f } ) real.size.coerceIn(1, 8) else 1
-            var eff = h.toFloat() / k
+            val k = if (real.size >= 2 && real.all { it >= h * 0.3f }) real.size.coerceIn(1, 8) else 1
+            var eff = if (k == 1 && line.fontHeight > 0f) line.fontHeight else h.toFloat() / k
             // Box inflated by a taller icon on the left: use the text's own ink height.
             val main = runs.maxByOrNull { it[1] - it[0] }
-            if (k == 1 && main != null && maxRun < h * 0.7f && leftInkTaller(src, b, bg, t + main[0], t + main[1])) eff = maxRun / 0.86f
+            if (k == 1 && line.fontHeight == 0f && main != null && maxRun < h * 0.7f && leftInkTaller(px, b, bg, t + main[0], t + main[1])) eff = maxRun / 0.86f
             heights += eff; count += k
         }
         val sorted = heights.sorted()
@@ -198,22 +250,23 @@ object OverlayRenderer {
     }
 
     /** An icon on the left of the box: ink that reaches clearly above and below the text's own ink. */
-    private fun leftInkTaller(src: Bitmap, b: Rect, bg: Int, textTop: Int, textBottom: Int): Boolean {
+    private fun leftInkTaller(px: PixelBuffer, b: Rect, bg: Int, textTop: Int, textBottom: Int): Boolean {
         val textInk = (textBottom - textTop + 1).toFloat()
-        val x0 = b.left.coerceIn(0, src.width - 1); val x1 = (b.left + b.width() * 0.25f).toInt().coerceIn(x0, src.width - 1)
+        val x0 = b.left.coerceIn(0, px.width - 1); val x1 = (b.left + b.width() * 0.25f).toInt().coerceIn(x0, px.width - 1)
         var top = -1; var bottom = -1
-        for (y in b.top.coerceAtLeast(0) until b.bottom.coerceAtMost(src.height)) {
+        for (y in b.top.coerceAtLeast(0) until b.bottom.coerceAtMost(px.height)) {
             var x = x0
-            while (x <= x1) { if (dist(src.getPixel(x, y), bg) > 70) { if (top < 0) top = y; bottom = y; break }; x += 2 }
+            while (x <= x1) { if (PixelBuffer.dist(px.get(x, y), bg) > 70) { if (top < 0) top = y; bottom = y; break }; x += 2 }
         }
         return top >= 0 && (bottom - top + 1) > textInk * 1.3f && top < textTop - textInk * 0.1f && bottom > textBottom + textInk * 0.1f
     }
 
     /**
      * List rows share a left edge. A row whose box starts a little left of that column carries a glyph OCR
-     * glued to the label (a chevron, a bullet): start it at the column so the glyph stays visible.
+     * glued to the label (a chevron, a bullet): start it at the column ONLY when pixels show an actual gap,
+     * so real first characters are never sliced in half.
      */
-    private fun snapColumns(paras: List<Para>) {
+    private fun snapColumns(px: PixelBuffer, paras: List<Para>) {
         val singles = paras.filter { it.lines.size == 1 }
         for (p in singles) {
             val b = p.lines[0].box; val h = b.height()
@@ -221,24 +274,45 @@ object OverlayRenderer {
             if (peers.size < 3) continue
             if (singles.any { it !== p && abs(it.lines[0].box.left - b.left) <= 3 }) continue
             val col = peers.map { it.lines[0].box.left }.sorted()[peers.size / 2]
-            if (peers.count { abs(it.lines[0].box.left - col) <= max(4, h / 8) } >= 3 && col < b.right - h) b.left = col
+            if (peers.count { abs(it.lines[0].box.left - col) <= max(4, h / 8) } >= 3 && col < b.right - h) {
+                val bg = sampleBackground(px, b).bg
+                val t = b.top.coerceIn(0, px.height - 1); val bt = (b.bottom - 1).coerceIn(t, px.height - 1)
+                val step = max(1, (bt - t) / 16)
+                fun colBusy(x: Int): Boolean {
+                    var y = t
+                    while (y <= bt) { if (PixelBuffer.dist(px.get(x, y), bg) > 60) return true; y += step }
+                    return false
+                }
+                // Find a blank gap of >= 2px ending near col (between b.left + 1 and col + 2).
+                val scanL = (b.left + 1).coerceIn(0, px.width - 1)
+                val scanR = (col + 2).coerceIn(scanL, px.width - 1)
+                var gapRun = 0; var bestEnd = -1
+                for (x in scanL..scanR) {
+                    if (!colBusy(x)) gapRun++
+                    else {
+                        if (gapRun >= 2) bestEnd = x
+                        gapRun = 0
+                    }
+                }
+                if (bestEnd > b.left && bestEnd < b.right - h && abs(bestEnd - col) <= max(4, h / 4)) {
+                    b.left = bestEnd
+                }
+            }
         }
     }
 
     /** Text that looks the same size on screen should come out the same size: snap each line height to its group's median. */
     private fun harmonizedLineHeights(lhIn: List<Float>, paras: List<Para>, ink: List<Int>): FloatArray {
-        // Rows of one list (same left edge, one line each) are the same style: ascenders and descenders
-        // make their OCR boxes differ by up to ~30%, so they share the column's median height.
+        // Items in one column (same left edge, same ink colour) share the column's median height.
         val lh = lhIn.toMutableList()
-        val singles = paras.indices.filter { paras[it].lines.size == 1 }
-        for (i in singles) {
-            // Same column (an icon trimmed off one row can shift its left edge a little), same ink colour.
-            // Line heights come from each line's own ink measured against its own text, so rows of one style agree
-            // within a few percent; a title and its meta line (often 1.3x apart) must stay apart.
-            val col = singles.filter { j -> abs(paras[j].box.left - paras[i].box.left) <= max(6f, lhIn[i] * 1.4f) && lhIn[j] in lhIn[i] / 1.18f..lhIn[i] * 1.18f && dist(ink[i], ink[j]) < 60 }
+        for (i in paras.indices) {
+            val col = paras.indices.filter { j ->
+                abs(paras[j].box.left - paras[i].box.left) <= max(6f, lhIn[i] * 1.4f) &&
+                    lhIn[j] in lhIn[i] / 1.24f..lhIn[i] * 1.24f && dist(ink[i], ink[j]) < 60
+            }
             if (col.size < 3) continue
             val med = col.map { lhIn[it] }.sorted()[col.size / 2]
-            if (lhIn[i] in med / 1.15f..med * 1.15f) lh[i] = med
+            if (lhIn[i] in med / 1.22f..med * 1.22f) lh[i] = med
         }
         val order = lh.indices.sortedBy { lh[it] }
         val out = FloatArray(lh.size)
@@ -259,19 +333,36 @@ object OverlayRenderer {
         return norm(a) == norm(b)
     }
 
-    private fun plan(src: Bitmap, p: Para, text: String, all: List<Para>, normLh: Float, m: Pair<Float, Int>, cap: Float = Float.MAX_VALUE, floor: Float = 0f): Plan {
-        val W = src.width; val H = src.height
+    private fun plan(
+        px: PixelBuffer,
+        p: Para,
+        text: String,
+        all: List<Para>,
+        normLh: Float,
+        m: Pair<Float, Int>,
+        bold: Boolean,
+        skipTop: Int = 0,
+        skipBottom: Int = 0,
+        cap: Float = Float.MAX_VALUE,
+        floor: Float = 0f,
+    ): Plan {
+        val W = px.width; val H = px.height; val usableH = (H - skipBottom.coerceAtLeast(0)).coerceAtLeast(1)
         val box = p.box.let { b -> p.reflowLeft?.let { Rect(it, b.top, b.right, b.bottom) } ?: b }
         val lh = max(m.first, 6f)
         val visualLines = m.second
-        val padX = max(2f, lh * 0.18f); val padY = max(2f, lh * 0.14f)
+
+        val bgSample = sampleBackground(px, box)
+        val bg = bgSample.bg
+        val uniform = bgSample.uniform
+        val padX = if (bgSample.tightBadge) max(1f, lh * 0.06f) else max(2f, lh * 0.18f)
+        val padY = if (bgSample.tightBadge) max(1f, lh * 0.06f) else max(2f, lh * 0.14f)
         val region = RectF(box.left - padX, box.top - padY, box.right + padX, box.bottom + padY).apply { clampTo(W, H) }
 
-        val (bg, uniform) = background(src, region)
-        val (fg, ink) = foreground(src, p, bg)
+        val (fg, _) = foreground(px, p, bg)
+        val (bgTop, bgBot) = if (!bgSample.tightBadge && !uniform) sampleGradient(px, box, fg, bg) else (bg to bg)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             color = fg
-            typeface = if (ink > 0.30f && (inkMedian == 0f || ink > inkMedian * 1.3f)) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
         // Font size whose glyphs are as tall as the original glyphs (CJK vs Latin measured on reference glyphs).
         paint.textSize = 100f
@@ -282,7 +373,7 @@ object OverlayRenderer {
         val sampleCore = coreSample(p.readText ?: p.text)
         val base0 = if (sampleCore != null) {
             // Marks above/below change a Thai row's height a lot; its core band does not.
-            val cores = p.lines.map { coreHeight(src, it.box, bg) }.filter { it > 0 }.sorted()
+            val cores = p.lines.map { coreHeight(px, it.box, bg) }.filter { it > 0 }.sorted()
             val cr = Rect(); paint.getTextBounds(sampleCore, 0, sampleCore.length, cr)
             if (cores.isEmpty() || cr.height() == 0) null else cores[cores.size / 2] * 100f / cr.height()
         } else null
@@ -304,85 +395,138 @@ object OverlayRenderer {
             if (ob.right <= box.left) leftLimit = max(leftLimit, ob.right + gapMin)
         }
         // Pixel scans are safe on any background: they stop at the first pixel that is not the background.
-        rightLimit = min(rightLimit, freeRight(src, box, bg, rightLimit.toInt()) - gapMin)
-        leftLimit = max(leftLimit, freeLeft(src, box, bg, leftLimit.toInt()) + gapMin)
+        rightLimit = min(rightLimit, freeRight(px, box, bg, rightLimit.toInt()) - gapMin)
+        leftLimit = max(leftLimit, freeLeft(px, box, bg, leftLimit.toInt()) + gapMin)
         rightLimit = max(rightLimit, box.right.toFloat()); leftLimit = min(leftLimit, box.left.toFloat())
         val boxW = box.width().toFloat()
         val anchoredRight = align0 == Layout.Alignment.ALIGN_NORMAL && p.lines.size == 1 && box.left > W * 0.45f &&
             rightLimit - box.right < lh * 0.6f && box.left - leftLimit > lh * 2f
         val align0b = if (anchoredRight) Layout.Alignment.ALIGN_OPPOSITE else align0
-        // A right-to-left translation (Arabic, Hebrew…) starts at the right edge of the original text and grows to the
-        // left, so it never runs into a column on its right; StaticLayout's NORMAL already right-aligns RTL paragraphs.
+        val sourceRtl = LayoutGrouper.isRtl(p.readText ?: p.text)
         val rtl = text.firstOrNull { Character.getDirectionality(it).let { d -> d == Character.DIRECTIONALITY_LEFT_TO_RIGHT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC } }
             ?.let { Character.getDirectionality(it) != Character.DIRECTIONALITY_LEFT_TO_RIGHT } ?: false
-        val rightAnchored = if (rtl) align0b != Layout.Alignment.ALIGN_CENTER else align0b == Layout.Alignment.ALIGN_OPPOSITE
-        val align = if (rtl && align0b != Layout.Alignment.ALIGN_CENTER) Layout.Alignment.ALIGN_NORMAL else align0b
-        val avail = when (align) {
+        val rightAnchored = align0b == Layout.Alignment.ALIGN_OPPOSITE || (sourceRtl && rtl && align0b != Layout.Alignment.ALIGN_CENTER)
+        val align = if (rtl && align0b != Layout.Alignment.ALIGN_CENTER) {
+            if (rightAnchored) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE
+        } else align0b
+        val avail = when (align0b) {
             Layout.Alignment.ALIGN_CENTER -> 2 * min(box.exactCenterX() - leftLimit, rightLimit - box.exactCenterX())
             else -> if (rightAnchored) box.right - leftLimit else rightLimit - box.left
         }.coerceAtLeast(boxW)
-        // Empty background below the paragraph (same card / panel), for an extra wrapped line if really needed.
-        val roomBelow = if (uniform) (freeBelow(src, box, bg, (box.bottom + lh * 2.5f).toInt().coerceAtMost(H - 1)) - box.bottom - padY - lh * 0.3f).coerceAtLeast(0f) else 0f
+        // Empty background above and below the paragraph (same card / panel), bounded by vertical neighbours, status bar, and nav bar.
+        var neighborAbove = skipTop.toFloat()
+        var neighborBelow = usableH.toFloat()
+        for (o in all) {
+            if (o === p) continue
+            val ob = o.box
+            if (min(ob.right, box.right) > max(ob.left, box.left) - lh * 0.5f) {
+                if (ob.bottom <= box.top + lh * 0.2f) neighborAbove = max(neighborAbove, ob.bottom.toFloat())
+                if (ob.top >= box.bottom - lh * 0.2f) neighborBelow = min(neighborBelow, ob.top.toFloat())
+            }
+        }
+        val aboveLimit = max(freeAbove(px, box, bg, (box.top - lh * 2.0f).toInt().coerceAtLeast(skipTop)), neighborAbove)
+        val belowLimit = min(freeBelow(px, box, bg, (box.bottom + lh * 2.5f).toInt().coerceAtMost(usableH - 1)), neighborBelow)
+        val roomAbove = if (uniform) (box.top - aboveLimit - padY - lh * 0.25f).coerceAtLeast(0f) else 0f
+        val roomBelow = if (uniform) (belowLimit - box.bottom - padY - lh * 0.25f).coerceAtLeast(0f) else 0f
+        val extraV = min(roomAbove + roomBelow, lh * 1.4f)
 
         // Policy: keep the original footprint and shrink the font; only borrow verified empty space.
         val multi = visualLines > 1
         var width: Float
         var height = box.height().toFloat()
-        var size: Float
+        var size = base
         var wrapped = false
         var linePitch = if (multi) pitch else base * 1.2f
         if (!multi) {
             paint.textSize = base
             val natural = paint.measureText(text)
-            if (natural <= boxW * 1.02f) { width = max(boxW, natural * 1.02f + 2f); size = base }
+            if (natural <= boxW * 1.02f && natural * 1.02f + 2f <= avail) { width = min(avail, max(boxW, natural * 1.02f + 2f)); size = base }
             else {
                 // A little sideways growth into empty space looks better than heavy shrinking.
                 width = min(avail, natural + 1f).coerceAtLeast(boxW)
-                val oneLine = (base * width / natural).coerceAtMost(base)
-                val longText = text.count { it == ' ' } >= 3 || text.count { isCjk(it) } >= 12
-                if (oneLine >= base * 0.6f || roomBelow < lh * 0.9f || !longText) {
-                    size = max(oneLine, base * 0.42f)
-                    width = max(width, run { paint.textSize = size; paint.measureText(text) * 1.02f + 2f })
+                val oneLine = (base * ((width - 2f) / 1.02f).coerceAtLeast(1f) / natural).coerceAtMost(base)
+                val canWrap = extraV >= lh * 0.85f && (text.count { it == ' ' } >= 1 || text.count { isCjk(it) } >= 8)
+                val minReadable = max(8f, base * 0.30f)
+                fun fitSingleLine() {
+                    size = oneLine.coerceIn(minReadable, base)
+                    paint.textSize = size
+                    val measuredW = paint.measureText(text) * 1.02f + 2f
+                    if (measuredW <= avail) {
+                        width = max(boxW, measuredW)
+                    } else {
+                        // Never spill past avail; shrink slightly to avoid 1-char widow/word split when close to avail.
+                        width = avail
+                        val lCheck = layout(text, paint, width, size, linePitch, base, align)
+                        if (breaksWords(lCheck, text) || extraV <= 0f || measuredW <= avail * 1.25f) {
+                            while (size > 7.5f && paint.measureText(text) > avail) {
+                                size *= 0.94f
+                                paint.textSize = size
+                            }
+                        } else {
+                            wrapped = true
+                            height = lh + extraV
+                            linePitch = base * 1.12f
+                            size = fit(text, paint, width, height, base, linePitch, lh, align, minK = 0.32f) ?: minReadable
+                        }
+                    }
+                }
+                if (oneLine >= base * 0.72f || !canWrap) {
+                    fitSingleLine()
                 } else {
-                    // Two lines inside the original row height plus the empty room below.
+                    // Two lines inside the original row height plus verified symmetric vertical padding.
                     wrapped = true
-                    height = lh + min(roomBelow, lh * 1.2f)
+                    height = lh + extraV
                     linePitch = base * 1.12f
-                    size = fit(text, paint, width, height, base, linePitch, lh, align, minK = 0.45f) ?: (base * 0.45f)
-                    if (breaksWords(layout(text, paint, width, size, linePitch, base, align), text) || size < oneLine * 1.08f) {
-                        // Wrapping would split a word or barely helps: stay on one line and shrink instead.
+                    size = fit(text, paint, width, height, base, linePitch, lh, align, minK = 0.36f) ?: minReadable
+                    if (breaksWords(layout(text, paint, width, size, linePitch, base, align), text) || size < oneLine * 1.10f) {
+                        // Wrapping would split a word or barely helps: stay on one line within avail.
                         wrapped = false; height = box.height().toFloat(); linePitch = base * 1.2f
-                        size = max(oneLine, base * 0.42f)
-                        width = max(width, run { paint.textSize = size; paint.measureText(text) * 1.02f + 2f })
+                        fitSingleLine()
                     }
                 }
             }
         } else {
             width = min(avail, boxW * 1.04f).coerceAtLeast(boxW)
             height += min(roomBelow, lh * 0.8f).coerceAtLeast(0f)
-            size = fit(text, paint, width, height, base, pitch, lh, align, minK = 0.42f) ?: (base * 0.42f)
+            size = fit(text, paint, width, height, base, pitch, lh, align, minK = 0.38f) ?: max(9f, base * 0.38f)
         }
         var layout = layout(text, paint, width, size, linePitch, base, align)
-        // Hard guard: never spill past the space we own; shrink further until the text fits.
+        // Hard guard: single-line slots must never wrap a trailing char onto line 2; multi/wrapped stay within height.
+        while (!multi && !wrapped && layout.lineCount > 1 && size > 7.5f) {
+            size *= 0.96f; layout = layout(text, paint, width, size, linePitch, base, align)
+        }
         val maxH = height + lh * 0.3f
-        while ((multi || wrapped) && layout.height > maxH && size > base * 0.34f) {
-            size *= 0.94f; layout = layout(text, paint, width, size, linePitch * (size / base).coerceAtLeast(0.5f) / (size / base).coerceAtLeast(0.5f), base, align)
+        while ((multi || wrapped) && layout.height > maxH && size > max(8f, base * 0.30f)) {
+            size *= 0.94f; layout = layout(text, paint, width, size, linePitch, base, align)
         }
         val nat = paint.fontMetrics.let { it.descent - it.ascent }
 
-        val x = when (align) {
-            Layout.Alignment.ALIGN_CENTER -> box.exactCenterX() - width / 2f
-            else -> if (rightAnchored) box.right - width else box.left.toFloat()
+        val x = when {
+            align0b == Layout.Alignment.ALIGN_CENTER -> box.exactCenterX() - width / 2f
+            rightAnchored -> box.right - width
+            else -> box.left.toFloat()
         }
         val y = when {
-            wrapped -> box.top.toFloat() - (layout.height - lh - min(roomBelow, lh * 1.2f)).coerceAtLeast(0f) / 2f
-            multi -> box.top + ((lh - nat) / 2f).coerceAtLeast(0f) * (size / base)
-            else -> box.exactCenterY() - layout.height / 2f
+            wrapped -> {
+                val minTop = box.top - roomAbove
+                val maxTop = max(minTop, box.bottom + roomBelow - layout.height)
+                (box.exactCenterY() - layout.height / 2f).coerceIn(minTop, maxTop)
+            }
+            multi -> if (layout.height > box.height()) box.top.toFloat() else box.top + ((lh - nat) / 2f).coerceIn(0f, (box.height() - layout.height).toFloat())
+            else -> {
+                val tb = Rect()
+                paint.getTextBounds(text, 0, text.length, tb)
+                if (tb.height() > 0 && layout.lineCount == 1) {
+                    box.exactCenterY() - (layout.getLineBaseline(0) + tb.exactCenterY())
+                } else {
+                    box.exactCenterY() - layout.height / 2f
+                }
+            }
         }
-        errors += "plan [$text] box=${box.toShortString()} lh=${"%.1f".format(lh)} norm=${"%.1f".format(normLh)} k=$visualLines base=${"%.1f".format(base)} size=${"%.1f".format(size)} uni=$uniform L=${leftLimit.toInt()} R=${rightLimit.toInt()} al=$align w=${width.toInt()} h=${height.toInt()} pitch=${"%.1f".format(pitch)} lines=${layout.lineCount} lay=${layout.height}"
+        if (BuildConfig.DEBUG) errors += "plan [$text] box=${box.toShortString()} lh=${"%.1f".format(lh)} norm=${"%.1f".format(normLh)} k=$visualLines base=${"%.1f".format(base)} size=${"%.1f".format(size)} uni=$uniform L=${leftLimit.toInt()} R=${rightLimit.toInt()} al=$align w=${width.toInt()} h=${height.toInt()} pitch=${"%.1f".format(pitch)} lines=${layout.lineCount} lay=${layout.height}"
         val used = RectF(x + layout.minLeft(), y, x + layout.maxRight(), y + layout.height)
         val fill = RectF(region).apply { union(RectF(used.left - padX, used.top - padY, used.right + padX, used.bottom + padY)); clampTo(W, H) }
-        return Plan(fill, uniform, bg, layout, x, y, lh * 0.25f, size)
+        return Plan(fill, uniform, bgTop, bgBot, layout, x, y, lh * 0.25f, size)
     }
 
     /** A glyph whose height matches what OCR measures as a line in that script. */
@@ -401,6 +545,7 @@ object OverlayRenderer {
         t.any { it in '\u0980'..'\u09FF' } -> "কি"
         t.any { it in '\u0600'..'\u06FF' } -> "بلج"
         t.any { it in '\u0590'..'\u05FF' } -> "של"
+        t.any { it in '\u1EA0'..'\u1EF9' } -> "Ấg"
         else -> "Hg"
     }
 
@@ -471,8 +616,14 @@ object OverlayRenderer {
                 abs(b.exactCenterX() - screenW / 2f) < screenW * 0.04f && b.left > screenW * 0.06f) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
         } else {
             val cx = b.exactCenterX()
+            val symmetricWide = b.left > screenW * 0.05f && abs((screenW - b.right) - b.left) < screenW * 0.05f
+            val nearCenteredPeer = b.left > screenW * 0.05f && all.any { q ->
+                q !== p && abs(q.box.exactCenterX() - cx) < p.lineHeight * 0.5f &&
+                    abs(q.box.exactCenterX() - screenW / 2f) < screenW * 0.025f && q.box.left > screenW * 0.12f &&
+                    (abs(q.box.bottom - b.top) < p.lineHeight * 2f || abs(b.bottom - q.box.top) < p.lineHeight * 2f)
+            }
             when {
-                abs(cx - screenW / 2f) < screenW * 0.025f && b.left > screenW * 0.12f &&
+                abs(cx - screenW / 2f) < screenW * 0.025f && (b.left > screenW * 0.12f || symmetricWide || nearCenteredPeer) &&
                     // A row of a list (other labels start at the same x) is left-aligned even when it happens to sit centred.
                     all.none { it !== p && abs(it.box.left - b.left) <= max(6, p.lineHeight / 4) } -> Layout.Alignment.ALIGN_CENTER
                 screenW - b.right < screenW * 0.13f && b.left > screenW * 0.55f -> Layout.Alignment.ALIGN_OPPOSITE
@@ -483,43 +634,56 @@ object OverlayRenderer {
 
     // ---------------- free space (pixels) ----------------
 
-    private fun busy(c: Int, bg: Int) = dist(c, bg) > 60
+    private fun busy(c: Int, bg: Int) = PixelBuffer.dist(c, bg) > 60
 
     /** First x right of the box where something other than background appears in the row band. */
-    private fun freeRight(src: Bitmap, box: Rect, bg: Int, limit: Int): Float {
-        val t = box.top.coerceIn(0, src.height - 1); val b = (box.bottom - 1).coerceIn(t, src.height - 1)
+    private fun freeRight(px: PixelBuffer, box: Rect, bg: Int, limit: Int): Float {
+        val t = box.top.coerceIn(0, px.height - 1); val b = (box.bottom - 1).coerceIn(t, px.height - 1)
         val step = max(1, (b - t) / 12)
-        var x = (box.right + max(3, box.height() / 4)).coerceAtMost(src.width - 1)
-        while (x < min(limit, src.width - 1)) {
+        var x = (box.right + max(3, box.height() / 4)).coerceAtMost(px.width - 1)
+        while (x < min(limit, px.width - 1)) {
             var n = 0; var y = t
-            while (y <= b) { if (busy(src.getPixel(x, y), bg)) n++; y += step }
+            while (y <= b) { if (busy(px.get(x, y), bg)) n++; y += step }
             if (n >= 1) return x.toFloat()
             x += 1
         }
         return limit.toFloat()
     }
 
-    private fun freeLeft(src: Bitmap, box: Rect, bg: Int, limit: Int): Float {
-        val t = box.top.coerceIn(0, src.height - 1); val b = (box.bottom - 1).coerceIn(t, src.height - 1)
+    private fun freeLeft(px: PixelBuffer, box: Rect, bg: Int, limit: Int): Float {
+        val t = box.top.coerceIn(0, px.height - 1); val b = (box.bottom - 1).coerceIn(t, px.height - 1)
         val step = max(1, (b - t) / 12)
         var x = (box.left - max(3, box.height() / 4)).coerceAtLeast(0)
         while (x > max(limit, 0)) {
             var n = 0; var y = t
-            while (y <= b) { if (busy(src.getPixel(x, y), bg)) n++; y += step }
+            while (y <= b) { if (busy(px.get(x, y), bg)) n++; y += step }
             if (n >= 1) return x.toFloat()
             x -= 1
         }
         return limit.toFloat()
     }
 
-    /** First y below the box where something other than background appears across the box's width. */
-    private fun freeBelow(src: Bitmap, box: Rect, bg: Int, limit: Int): Float {
-        val l = box.left.coerceIn(0, src.width - 1); val r = (box.right - 1).coerceIn(l, src.width - 1)
+    /** First y above the box where something other than background appears across the box's width. */
+    private fun freeAbove(px: PixelBuffer, box: Rect, bg: Int, limit: Int): Float {
+        val l = box.left.coerceIn(0, px.width - 1); val r = (box.right - 1).coerceIn(l, px.width - 1)
         val step = max(1, (r - l) / 60)
-        var y = (box.bottom + max(3, box.height() / 5)).coerceAtMost(src.height - 1)
+        var y = (box.top - max(3, box.height() / 5)).coerceAtLeast(0)
+        while (y > limit) {
+            var x = l
+            while (x <= r) { if (busy(px.get(x, y), bg)) return y.toFloat(); x += step }
+            y -= 1
+        }
+        return limit.toFloat()
+    }
+
+    /** First y below the box where something other than background appears across the box's width. */
+    private fun freeBelow(px: PixelBuffer, box: Rect, bg: Int, limit: Int): Float {
+        val l = box.left.coerceIn(0, px.width - 1); val r = (box.right - 1).coerceIn(l, px.width - 1)
+        val step = max(1, (r - l) / 60)
+        var y = (box.bottom + max(3, box.height() / 5)).coerceAtMost(px.height - 1)
         while (y < limit) {
             var x = l
-            while (x <= r) { if (busy(src.getPixel(x, y), bg)) return y.toFloat(); x += step }
+            while (x <= r) { if (busy(px.get(x, y), bg)) return y.toFloat(); x += step }
             y += 1
         }
         return limit.toFloat()
@@ -527,40 +691,84 @@ object OverlayRenderer {
 
     // ---------------- colour sampling ----------------
 
-    /** Dominant colour on a thin ring just outside the region, and whether the ring is flat enough to paint over. */
-    private fun background(src: Bitmap, r: RectF): Pair<Int, Boolean> {
-        val W = src.width; val H = src.height
-        val l = (r.left - 2).toInt().coerceIn(0, W - 1); val t = (r.top - 2).toInt().coerceIn(0, H - 1)
-        val rr = (r.right + 1).toInt().coerceIn(0, W - 1); val b = (r.bottom + 1).toInt().coerceIn(0, H - 1)
+    private class BgSample(val bg: Int, val uniform: Boolean, val tightBadge: Boolean = false)
+
+    /**
+     * Samples just outside [box] (not the padded erase region) so tight pills/badges do not cross
+     * their border onto the outer page; falls back to interior sampling when the outer ring is mixed.
+     */
+    private fun sampleBackground(px: PixelBuffer, box: Rect): BgSample {
+        val W = px.width; val H = px.height
+        val l = (box.left - 1).coerceIn(0, W - 1); val t = (box.top - 1).coerceIn(0, H - 1)
+        val rr = box.right.coerceIn(0, W - 1); val b = box.bottom.coerceIn(0, H - 1)
         val samples = ArrayList<Int>(512)
         val stepX = max(1, (rr - l) / 120); val stepY = max(1, (b - t) / 40)
-        for (x in l..rr step stepX) { samples += src.getPixel(x, t); samples += src.getPixel(x, b) }
-        for (y in t..b step stepY) { samples += src.getPixel(l, y); samples += src.getPixel(rr, y) }
-        val bg = dominant(samples) ?: Color.WHITE
-        val near = samples.count { dist(it, bg) < 28 }
-        return bg to (near >= samples.size * 0.72f)
+        for (x in l..rr step stepX) { samples += px.get(x, t); samples += px.get(x, b) }
+        for (y in t..b step stepY) { samples += px.get(l, y); samples += px.get(rr, y) }
+        val ringBg = dominant(samples) ?: Color.WHITE
+        val ringNear = samples.count { PixelBuffer.dist(it, ringBg) < 28 }
+        if (ringNear >= samples.size * 0.72f) return BgSample(ringBg, uniform = true)
+
+        val il = box.left.coerceIn(0, W - 1); val ir = (box.right - 1).coerceIn(il, W - 1)
+        val it0 = box.top.coerceIn(0, H - 1); val ib = (box.bottom - 1).coerceIn(it0, H - 1)
+        val inner = ArrayList<Int>(256)
+        val sx = max(1, (ir - il) / 40); val sy = max(1, (ib - it0) / 12)
+        for (y in it0..ib step sy) for (x in il..ir step sx) inner += px.get(x, y)
+        val innerBg = dominant(inner)
+        if (innerBg != null) {
+            val innerNear = inner.count { PixelBuffer.dist(it, innerBg) < 28 }
+            if (PixelBuffer.dist(innerBg, ringBg) > 40 && innerNear >= inner.size * 0.55f) {
+                return BgSample(innerBg, uniform = false, tightBadge = true)
+            }
+        }
+        return BgSample(ringBg, uniform = false)
+    }
+
+    /** Samples non-ink top/bottom background strips for vertical gradient cards/banners. */
+    private fun sampleGradient(px: PixelBuffer, box: Rect, fg: Int, fallback: Int): Pair<Int, Int> {
+        val W = px.width; val H = px.height
+        val l = box.left.coerceIn(0, W - 1); val r = (box.right - 1).coerceIn(l, W - 1)
+        val step = max(1, (r - l) / 80)
+        fun strip(y0: Int, y1: Int): Int? {
+            val list = ArrayList<Int>(160)
+            for (y in y0.coerceIn(0, H - 1)..y1.coerceIn(0, H - 1)) {
+                var x = l
+                while (x <= r) {
+                    val c = px.get(x, y)
+                    if (PixelBuffer.dist(c, fg) > 65) list += c
+                    x += step
+                }
+            }
+            return dominant(list)
+        }
+        val top = strip(box.top - 1, box.top + 1) ?: fallback
+        val bot = strip(box.bottom - 1, box.bottom + 1) ?: fallback
+        return if (PixelBuffer.dist(top, bot) in 14..180) top to bot else fallback to fallback
     }
 
     /** Text colour (the dominant colour clearly different from the background) and ink density for bold detection. */
-    private fun foreground(src: Bitmap, p: Para, bg: Int): Pair<Int, Float> {
-        val inks = ArrayList<Int>(2048); var total = 0
+    private fun foreground(px: PixelBuffer, p: Para, bg: Int): Pair<Int, Float> {
+        val inks = ArrayList<Int>(2048); val dists = ArrayList<Int>(2048); var total = 0; var maxD = 0
         for (line in p.lines) {
             val r = line.box
             val step = max(1, sqrt(r.width().toFloat() * r.height() / 1500f).toInt())
             var y = max(0, r.top)
-            while (y < min(src.height, r.bottom)) {
+            while (y < min(px.height, r.bottom)) {
                 var x = max(0, r.left)
-                while (x < min(src.width, r.right)) {
-                    val c = src.getPixel(x, y); total++
-                    if (dist(c, bg) > 70) inks += c
+                while (x < min(px.width, r.right)) {
+                    val c = px.get(x, y); total++
+                    val d = PixelBuffer.dist(c, bg)
+                    if (d > 70) { inks += c; dists += d; if (d > maxD) maxD = d }
                     x += step
                 }
                 y += step
             }
         }
         val ink = if (total == 0) 0f else inks.size.toFloat() / total
-        var fg = dominant(inks) ?: if (lum(bg) > 0.5f) 0xFF1F1F1F.toInt() else Color.WHITE
-        if (abs(lum(fg) - lum(bg)) < 0.25f) fg = if (lum(bg) > 0.5f) 0xFF1F1F1F.toInt() else Color.WHITE
+        val coreCut = max(70, (maxD * 0.72f).toInt())
+        val coreInks = if (inks.isEmpty()) inks else inks.indices.filter { dists[it] >= coreCut }.map { inks[it] }.ifEmpty { inks }
+        var fg = dominant(coreInks) ?: if (PixelBuffer.lum(bg) > 0.5f) 0xFF1F1F1F.toInt() else Color.WHITE
+        if (abs(PixelBuffer.lum(fg) - PixelBuffer.lum(bg)) < 0.30f) fg = if (PixelBuffer.lum(bg) > 0.5f) 0xFF1F1F1F.toInt() else Color.WHITE
         return (fg or (0xFF shl 24)) to ink
     }
 
@@ -576,9 +784,6 @@ object OverlayRenderer {
         return Color.rgb(best[1] / best[0], best[2] / best[0], best[3] / best[0])
     }
 
-    private fun dist(a: Int, b: Int): Int =
-        abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
-
-    private fun lum(c: Int): Float = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
+    private fun dist(a: Int, b: Int): Int = PixelBuffer.dist(a, b)
 }
 

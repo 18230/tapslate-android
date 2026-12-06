@@ -3,12 +3,13 @@ package com.gaoqi.screentranslator.translate.llm
 import android.graphics.Rect
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** A paragraph (or a single UI label): consecutive OCR lines that wrap into one another. */
 class Para(val lines: MutableList<OcrLine>) {
     val box: Rect get() = Rect(lines[0].box).apply { lines.forEach { union(it.box) } }
     /** Median line height in px. */
-    val lineHeight: Int get() = lines.map { it.box.height() }.sorted()[lines.size / 2]
+    val lineHeight: Int get() = lines.map { if (it.fontHeight > 0f) it.fontHeight.roundToInt() else it.box.height() }.sorted()[lines.size / 2]
     val text: String get() = TextJoin.join(lines.map { it.text })
     /** The real source text when the model had to read it from the image. */
     var readText: String? = null
@@ -59,9 +60,11 @@ object TextJoin {
 object LayoutGrouper {
     fun group(lines: List<OcrLine>, geometric: Boolean = false): List<Para> {
         val paras = ArrayList<Para>()
+        val screenMaxRight = lines.maxOfOrNull { it.box.right } ?: 0
         // Top to bottom; each line joins the paragraph whose last line sits directly above it and wraps into it.
         for (l in lines.sortedWith(compareBy({ it.box.top }, { it.box.left }))) {
-            val target = paras.filter { if (geometric) continuesGeo(it, l) else continues(it, l) }.minByOrNull { l.box.top - it.lines.last().box.bottom }
+            val target = paras.filter { if (geometric) continuesGeo(it, l) else continues(it, l, screenMaxRight) }
+                .minByOrNull { l.box.top - it.lines.last().box.bottom }
             if (target != null) target.lines += l else paras += Para(mutableListOf(l))
         }
         return paras.sortedWith(compareBy({ it.box.top / 8 }, { it.box.left }))
@@ -97,32 +100,36 @@ object LayoutGrouper {
 
     fun isRtl(t: String): Boolean = t.count { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFDFF' || it in '\uFE70'..'\uFEFF' } * 2 > t.count { it.isLetter() }
 
-    private fun continues(p: Para, l: OcrLine): Boolean {
+    private fun continues(p: Para, l: OcrLine, screenMaxRight: Int): Boolean {
         val prev = p.lines.last()
         val h = prev.box.height().toFloat()
         val ratio = l.box.height() / h
-        // A footnote mark ([1]) or a tall glyph can inflate a body line by ~30%; accept that only for a
-        // line that sits tight under a long, left-aligned paragraph line.
-        val tight = l.box.top - prev.box.bottom < 0.6f * h && abs(l.box.left - prev.box.left) < 0.5f * h && prev.box.width() > 10f * h
-        if (ratio < 0.84f || (ratio > 1.2f && !(tight && ratio < 1.45f))) return false
         val first = l.text.firstOrNull() ?: return false
         val lower = first.isLowerCase()
+        val end = prev.text.trim().lastOrNull() ?: return false
+        if (end == '%') return false
+        val gap = l.box.top - prev.box.bottom
+        // Stacked accents can shrink/grow a plain line by ~20%; accept when clearly continuing a sentence.
+        val softCont = lower && gap < 0.5f * h && abs(l.box.left - prev.box.left) < 0.5f * h && end !in ".。!！?？:："
+        val tight = gap < 0.6f * h && abs(l.box.left - prev.box.left) < 0.5f * h && prev.box.width() > 10f * h
+        if (ratio < (if (softCont) 0.74f else 0.84f) || (ratio > 1.2f && !(tight && ratio < 1.45f))) return false
         // A sentence that runs on into a link-coloured word ("…an equivalent / target-language text") is still one
         // paragraph: a lowercase start right under a long line, on the same left edge, overrides the colour step.
-        val runOn = lower && abs(l.box.left - prev.box.left) < 0.5f * h && l.box.top - prev.box.bottom < 1.0f * h && prev.box.width() > 8f * h
-        if (!runOn && prev.ink != 0 && l.ink != 0 && inkDist(prev.ink, l.ink) > 90 && (ratio < 0.94f || ratio > 1.06f)) return false
-        val gap = l.box.top - prev.box.bottom
+        val runOn = lower && abs(l.box.left - prev.box.left) < 0.5f * h && gap < 1.0f * h && prev.box.width() > 8f * h
+        if (!runOn && prev.ink != 0 && l.ink != 0 && inkDist(prev.ink, l.ink) > 125 && (ratio < 0.94f || ratio > 1.06f)) return false
         if (gap > (if (lower) 1.4f else 1.1f) * h || gap < -0.3f * h) return false
         val pb = p.box
         val dl = l.box.left - pb.left
         // Same left edge, or a hanging indent when the line clearly continues a sentence.
         if (abs(dl) > 1.2f * h && !(lower && dl > 0 && dl < 4f * h)) return false
-        if (l.box.right > pb.right + 2f * h && p.lines.size > 1) return false
-        // The previous line must be a wrapped line of running text: long, and reaching the paragraph's right edge.
+        val sameTightHeading = gap < 0.35f * h && abs(dl) < 0.4f * h && ratio in 0.9f..1.1f && end !in ".。!！?？:："
+        if (!lower && l.box.right > pb.right + 2f * h && p.lines.size > 1 && !sameTightHeading) return false
+        // The previous line must be a wrapped line of running text: long, and reaching near the paragraph's right edge.
         if (prev.box.width() < 6f * h) return false
-        if (p.lines.size > 1 && prev.box.right < pb.right - 2.5f * h) return false
-        // A line ending a sentence followed by a capitalised line is usually a new item, unless it's a long block.
-        val end = prev.text.lastOrNull() ?: return false
+        val tightCol = abs(l.box.left - prev.box.left) < 0.4f * h && gap < 0.6f * h
+        if (!lower && p.lines.size > 1 && prev.box.right < pb.right - (if (tightCol) 3.2f else 2.5f) * h) return false
+        // A line ending a sentence/item with clear room on the right is a hard line break, not a soft wrap.
+        if (end in ".。!！?？:：" && !lower && prev.box.right < maxOf(pb.right - 0.8f * h, screenMaxRight - 4.5f * h)) return false
         if ((end == '.' || end == '。' || end == ':' || end == '：') && first.isUpperCase() && prev.box.right < pb.right - 1.5f * h) return false
         return true
     }

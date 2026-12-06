@@ -78,4 +78,8 @@
     <string name="hide_key">إخفاء المفتاح</string>
     <string name="lang_no_match">لا توجد لغة تطابق «%1$s».\nتحقق من الإملاء أو جرّب اسمًا آخر.</string>
     <string name="lang_clear">مسح</string>
+    <string name="test_connection">اختبار الاتصال</string>
+    <string name="testing_connection">جارٍ الاختبار…</string>
+    <string name="test_success">تم الاتصال (%1$d مللي ثانية)</string>
+    <string name="err_llm_url">يرجى إدخال عنوان URL صالح يبدأ بـ http أو https.</string>
 </resources>
