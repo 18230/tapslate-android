@@ -26,11 +26,11 @@
  "how.title": "Từ xa lạ đến thân quen trong vài giây.",
  "pt1.body": "Tapslate gửi toàn bộ màn hình, hoặc mọi thứ bạn chọn, đến AI như một khối thống nhất, nên menu, tiêu đề và câu trả lời được dịch theo ngữ cảnh xung quanh, không phải từng từ một.",
  "pt2.body": "Nhận dạng văn bản trên thiết bị (PaddleOCR trên Android và Windows, Apple Vision trên Mac) bắt trọn từng dòng, và AI giữ nguyên tên, số, giá và liên kết. Không mất mát, không bịa đặt.",
- "f4.body": "Văn bản được nhận dạng trên thiết bị của bạn và ảnh chụp màn hình đầy đủ không bao giờ được tải lên. Thông thường chỉ văn bản đã nhận dạng được gửi để dịch.",
+ "f4.body": "Văn bản được nhận dạng ngay trên thiết bị của bạn và ảnh chụp màn hình đầy đủ không bao giờ được tải lên. Thông thường chỉ văn bản đã nhận dạng được gửi đi, và chỉ đến dịch vụ AI mà bạn chọn.",
  "f6.title": "Nói ngôn ngữ của bạn",
  "f6.body": "Giao diện gọn gàng bằng 17 ngôn ngữ trên Android, Mac và Windows, theo ngôn ngữ hệ thống của bạn.",
  "langs.sub": "Nhận dạng văn bản tiếng Trung, Nhật, Hàn, chữ Latinh, Kirin, Ả Rập, Thái và Devanagari, ngay trên thiết bị của bạn.",
  "faq.general": "Chung",
- "a.priv": "Không. Nhận dạng văn bản chạy trên thiết bị của bạn: PaddleOCR trên Android và Windows, khung Vision của Apple trên Mac. Chỉ văn bản đã nhận dạng được gửi đến AI để dịch. Với văn bản Ả Rập, Thái và Devanagari trên Android và Windows, các dải xám nhỏ chỉ chứa dòng văn bản được gửi thay thế, không bao giờ là ảnh chụp màn hình đầy đủ.",
+ "a.priv": "Không. Nhận dạng văn bản chạy trên thiết bị của bạn: PaddleOCR trên Android và Windows, framework Vision của Apple trên Mac, và ảnh chụp màn hình đầy đủ không bao giờ được tải lên. Thông thường chỉ văn bản đã nhận dạng được gửi đi. Với tiếng Ả Rập, tiếng Thái và tiếng Hindi (Devanagari) trên Android và Windows, các dải ảnh xám nhỏ được cắt ra chỉ chứa các dòng văn bản sẽ được gửi đi để nhận dạng chính xác. Mọi thứ chỉ được gửi đến dịch vụ AI mà bạn chọn.",
  "cta.title": "Đọc cả thế giới, trên mọi màn hình."
 }

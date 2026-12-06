@@ -26,11 +26,11 @@
  "how.title": "Dari asing jadi akrab dalam hitungan detik.",
  "pt1.body": "Tapslate mengirim seluruh layar, atau semua yang Anda pilih, ke AI sebagai satu kesatuan, sehingga menu, judul, dan balasan diterjemahkan dengan makna di sekitarnya, bukan kata per kata.",
  "pt2.body": "Pengenalan teks di perangkat (PaddleOCR di Android dan Windows, Apple Vision di Mac) menangkap setiap baris, dan AI mempertahankan nama, angka, harga, serta tautan persis seperti aslinya. Tidak ada yang hilang atau dikarang.",
- "f4.body": "Teks dikenali di perangkat Anda dan tangkapan layar penuh tidak pernah diunggah. Biasanya hanya teks yang dikenali yang dikirim untuk diterjemahkan.",
+ "f4.body": "Teks dikenali di perangkat Anda dan tangkapan layar penuh tidak pernah diunggah. Biasanya hanya teks yang dikenali yang dikirim, dan hanya ke layanan AI yang Anda pilih.",
  "f6.title": "Berbicara bahasa Anda",
  "f6.body": "Antarmuka bersih dalam 17 bahasa di Android, Mac, dan Windows, mengikuti bahasa sistem Anda.",
  "langs.sub": "Mengenali teks dalam aksara Tionghoa, Jepang, Korea, Latin, Kiril, Arab, Thai, dan Devanagari, langsung di perangkat Anda.",
  "faq.general": "Umum",
- "a.priv": "Tidak. Pengenalan teks berjalan di perangkat Anda: PaddleOCR di Android dan Windows, framework Vision Apple di Mac. Hanya teks yang dikenali yang dikirim ke AI untuk diterjemahkan. Untuk teks Arab, Thai, dan Devanagari di Android dan Windows, potongan kecil skala abu-abu hanya berisi baris teks yang dikirim, bukan tangkapan layar penuh.",
+ "a.priv": "Tidak. Pengenalan teks berjalan di perangkat Anda: PaddleOCR di Android dan Windows, framework Vision milik Apple di Mac, dan tangkapan layar penuh tidak pernah diunggah. Biasanya hanya teks yang dikenali yang dikirim. Untuk bahasa Arab, Thai, dan Hindi (Devanagari) di Android dan Windows, potongan kecil gambar grayscale dari baris teks saja yang dikirim agar terbaca akurat. Semuanya hanya dikirim ke layanan AI yang Anda pilih.",
  "cta.title": "Baca seluruh dunia, di setiap layar."
 }

@@ -26,11 +26,11 @@
  "how.title": "Yabancıdan tanıdığa saniyeler içinde.",
  "pt1.body": "Tapslate tüm ekranı ya da seçtiğiniz her şeyi tek parça olarak AI'ya gönderir; böylece menüler, başlıklar ve yanıtlar kelime kelime değil, çevrelerindeki anlamla birlikte çevrilir.",
  "pt2.body": "Cihaz üzerinde metin tanıma (Android ve Windows'ta PaddleOCR, Mac'te Apple Vision) her satırı yakalar; AI ise adları, sayıları, fiyatları ve bağlantıları olduğu gibi korur. Hiçbir şey kaybolmaz ya da uydurulmaz.",
- "f4.body": "Metin cihazınızda tanınır ve tam ekran görüntüleri asla yüklenmez. Çeviri için genellikle yalnızca tanınan metin gönderilir.",
+ "f4.body": "Metin cihazınızda tanınır ve tam ekran görüntüleri asla yüklenmez. Genellikle yalnızca tanınan metin gönderilir ve yalnızca seçtiğiniz AI hizmetine gönderilir.",
  "f6.title": "Dilinizi konuşur",
  "f6.body": "Android, Mac ve Windows'ta sistem dilinizi izleyen, 17 dilde temiz bir arayüz.",
  "langs.sub": "Çince, Japonca, Korece, Latin alfabeleri, Kiril, Arapça, Tayca ve Devanagari metinlerini doğrudan cihazınızda tanır.",
  "faq.general": "Genel",
- "a.priv": "Hayır. Metin tanıma cihazınızda çalışır: Android ve Windows'ta PaddleOCR, Mac'te Apple'ın Vision çerçevesi. AI'ya yalnızca tanınan metin gönderilir. Android ve Windows'ta Arapça, Tayca ve Devanagari metinler için tam ekran görüntüsü yerine yalnızca metin satırlarının küçük gri tonlamalı şeritleri gönderilir.",
+ "a.priv": "Hayır. Metin tanıma cihazınızda çalışır: Android ve Windows'ta PaddleOCR, Mac'te Apple'ın Vision çerçevesi kullanılır ve tam ekran görüntüsü asla yüklenmez. Genellikle yalnızca tanınan metin gönderilir. Android ve Windows'ta Arapça, Tayca ve Hintçe (Devanagari) için yalnızca metin satırlarının küçük kırpılmış gri tonlamalı şeritleri doğru okunmaları için gönderilir. Her şey yalnızca seçtiğiniz AI hizmetine gider.",
  "cta.title": "Tüm dünyayı, her ekranda okuyun."
 }

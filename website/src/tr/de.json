@@ -26,11 +26,11 @@
  "how.title": "Vom Fremden zum Vertrauten in Sekunden.",
  "pt1.body": "Tapslate schickt den ganzen Bildschirm oder alles, was du ausgewählt hast, als Ganzes an die KI – so werden Menüs, Überschriften und Antworten mit ihrem Kontext übersetzt, nicht Wort für Wort.",
  "pt2.body": "On-device-Texterkennung (PaddleOCR auf Android und Windows, Apple Vision auf dem Mac) erfasst jede Zeile, und die KI behält Namen, Zahlen, Preise und Links exakt bei. Nichts geht verloren oder wird erfunden.",
- "f4.body": "Text wird auf deinem Gerät erkannt, vollständige Screenshots werden nie hochgeladen. In der Regel wird nur der erkannte Text zur Übersetzung gesendet.",
+ "f4.body": "Text wird auf deinem Gerät erkannt, vollständige Screenshots werden nie hochgeladen. In der Regel wird nur der erkannte Text gesendet, und zwar ausschließlich an den von dir gewählten KI-Dienst.",
  "f6.title": "Spricht deine Sprache",
  "f6.body": "Eine klare Oberfläche in 17 Sprachen auf Android, Mac und Windows, die deiner Systemsprache folgt.",
  "langs.sub": "Erkennt Text in Chinesisch, Japanisch, Koreanisch, lateinischen Schriften, Kyrillisch, Arabisch, Thai und Devanagari – direkt auf deinem Gerät.",
  "faq.general": "Allgemein",
- "a.priv": "Nein. Die Texterkennung läuft auf deinem Gerät: PaddleOCR auf Android und Windows, Apples Vision-Framework auf dem Mac. Nur der erkannte Text wird zur Übersetzung an die KI gesendet. Bei arabischem, thailändischem und Devanagari-Text auf Android und Windows werden stattdessen kleine Graustufenstreifen nur der Textzeilen gesendet, nie der vollständige Screenshot.",
+ "a.priv": "Nein. Die Texterkennung läuft auf deinem Gerät: PaddleOCR unter Android und Windows, Apples Vision-Framework unter Mac, und der vollständige Screenshot wird nie hochgeladen. In der Regel wird nur der erkannte Text gesendet. Für Arabisch, Thailändisch und Hindi (Devanagari) unter Android und Windows werden kleine zugeschnittene Graustufenstreifen nur der Textzeilen gesendet, damit sie präzise erkannt werden. Alles geht ausschließlich an den von dir gewählten KI-Dienst.",
  "cta.title": "Lies die ganze Welt, auf jedem Bildschirm."
 }

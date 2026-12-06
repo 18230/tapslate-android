@@ -26,11 +26,11 @@
  "how.title": "几秒之内，从陌生到熟悉。",
  "pt1.body": "Tapslate 将整个屏幕或你选中的全部内容作为整体发送给 AI，因此菜单、标题和回复都能结合上下文翻译，而非逐词直译。",
  "pt2.body": "设备端文字识别（Android 和 Windows 上为 PaddleOCR，Mac 上为 Apple Vision）捕捉每一行文字，AI 会原样保留名称、数字、价格和链接。不丢失，不编造。",
- "f4.body": "文字在你的设备上识别，完整截图绝不上传。通常只发送识别出的文字用于翻译。",
+ "f4.body": "文本在您的设备上识别，完整截图绝不会上传。通常仅发送识别出的文本，且仅发送给您选择的 AI 服务。",
  "f6.title": "说你的语言",
  "f6.body": "Android、Mac 和 Windows 上提供 17 种语言的简洁界面，跟随系统语言。",
  "langs.sub": "在设备端直接识别中文、日文、韩文、拉丁字母、西里尔字母、阿拉伯文、泰文和天城文。",
  "faq.general": "通用",
- "a.priv": "不会。文字识别在你的设备上运行：Android 和 Windows 上为 PaddleOCR，Mac 上为 Apple 的 Vision 框架。只有识别出的文字会发送给 AI 进行翻译。对于 Android 和 Windows 上的阿拉伯文、泰文和天城文，改为发送仅包含文字行的灰度小图条，绝不上传完整截图。",
+ "a.priv": "不会。文本识别在您的设备上运行：Android 和 Windows 上使用 PaddleOCR，Mac 上使用 Apple 的 Vision 框架，完整截图绝不会上传。通常仅发送识别出的文本。在 Android 和 Windows 上处理阿拉伯语、泰语和印地语（天城文）时，会发送仅包含文本行的裁剪灰度小图，以确保准确识别。所有内容仅发送给您选择的 AI 服务。",
  "cta.title": "读懂整个世界，尽在每一块屏幕。"
 }

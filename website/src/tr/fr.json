@@ -26,11 +26,11 @@
  "how.title": "De l'étranger au familier en quelques secondes.",
  "pt1.body": "Tapslate envoie l'écran entier, ou tout ce que vous avez sélectionné, à l'IA d'un seul bloc : menus, titres et réponses sont traduits avec le contexte qui les entoure, pas mot à mot.",
  "pt2.body": "La reconnaissance de texte locale (PaddleOCR sur Android et Windows, Apple Vision sur Mac) capture chaque ligne, et l'IA conserve noms, chiffres, prix et liens exactement tels quels. Rien ne se perd, rien n'est inventé.",
- "f4.body": "Le texte est reconnu sur votre appareil et les captures d'écran complètes ne sont jamais envoyées. Seul le texte reconnu est généralement transmis pour traduction.",
+ "f4.body": "Le texte est reconnu sur votre appareil et les captures d'écran complètes ne sont jamais envoyées. En général, seul le texte reconnu est transmis, et uniquement au service d'IA que vous choisissez.",
  "f6.title": "Parle votre langue",
  "f6.body": "Une interface épurée en 17 langues sur Android, Mac et Windows, qui suit la langue de votre système.",
  "langs.sub": "Reconnaît le texte en chinois, japonais, coréen, écritures latines, cyrillique, arabe, thaï et devanagari, directement sur votre appareil.",
  "faq.general": "Général",
- "a.priv": "Non. La reconnaissance de texte s'exécute sur votre appareil : PaddleOCR sur Android et Windows, le framework Vision d'Apple sur Mac. Seul le texte reconnu est envoyé à l'IA pour traduction. Pour le texte en arabe, thaï et devanagari sur Android et Windows, de fines bandes en niveaux de gris contenant uniquement les lignes de texte sont envoyées à la place, jamais la capture d'écran complète.",
+ "a.priv": "Non. La reconnaissance de texte s'exécute sur votre appareil : PaddleOCR sur Android et Windows, le framework Vision d'Apple sur Mac, et la capture d'écran complète n'est jamais envoyée. En général, seul le texte reconnu est transmis. Pour l'arabe, le thaï et l'hindi (devanagari) sur Android et Windows, de fines bandes en niveaux de gris recadrées autour des lignes de texte sont envoyées pour garantir une lecture précise. Tout est transmis uniquement au service d'IA que vous choisissez.",
  "cta.title": "Lisez le monde entier, sur chaque écran."
 }

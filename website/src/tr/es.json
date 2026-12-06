@@ -26,11 +26,11 @@
  "how.title": "De lo desconocido a lo familiar en segundos.",
  "pt1.body": "Tapslate envía toda la pantalla, o todo lo que hayas seleccionado, a la IA como una sola pieza, para que menús, titulares y respuestas se traduzcan con el significado que los rodea, no palabra por palabra.",
  "pt2.body": "El reconocimiento de texto en el dispositivo (PaddleOCR en Android y Windows, Apple Vision en Mac) captura cada línea, y la IA mantiene nombres, números, precios y enlaces tal cual. Nada se pierde ni se inventa.",
- "f4.body": "El texto se reconoce en tu dispositivo y las capturas de pantalla completas nunca se suben. Normalmente solo se envía el texto reconocido para traducirlo.",
+ "f4.body": "El texto se reconoce en tu dispositivo y las capturas de pantalla completas nunca se suben. Normalmente solo se envía el texto reconocido, y únicamente al servicio de IA que elijas.",
  "f6.title": "Habla tu idioma",
  "f6.body": "Una interfaz limpia en 17 idiomas en Android, Mac y Windows, que sigue el idioma de tu sistema.",
  "langs.sub": "Reconoce texto en chino, japonés, coreano, alfabetos latinos, cirílico, árabe, tailandés y devanagari, directamente en tu dispositivo.",
  "faq.general": "General",
- "a.priv": "No. El reconocimiento de texto se ejecuta en tu dispositivo: PaddleOCR en Android y Windows, el framework Vision de Apple en Mac. Solo se envía el texto reconocido a la IA para traducirlo. Para texto en árabe, tailandés y devanagari en Android y Windows, se envían en su lugar pequeñas franjas en escala de grises solo con las líneas de texto, nunca la captura completa.",
+ "a.priv": "No. El reconocimiento de texto se ejecuta en tu dispositivo: PaddleOCR en Android y Windows, el framework Vision de Apple en Mac, y la captura de pantalla completa nunca se sube. Normalmente solo se envía el texto reconocido. Para árabe, tailandés e hindi (devanagari) en Android y Windows, se envían pequeñas franjas recortadas en escala de grises solo de las líneas de texto para que se lean con precisión. Todo va únicamente al servicio de IA que elijas.",
  "cta.title": "Lee el mundo entero, en todas las pantallas."
 }

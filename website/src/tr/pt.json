@@ -26,11 +26,11 @@
  "how.title": "Do estrangeiro ao familiar em segundos.",
  "pt1.body": "O Tapslate envia a tela inteira, ou tudo o que você selecionou, para a IA de uma só vez, então menus, manchetes e respostas são traduzidos com o significado ao redor, não palavra por palavra.",
  "pt2.body": "O reconhecimento de texto no dispositivo (PaddleOCR no Android e Windows, Apple Vision no Mac) captura cada linha, e a IA mantém nomes, números, preços e links exatamente como estão. Nada se perde nem é inventado.",
- "f4.body": "O texto é reconhecido no seu dispositivo e capturas de tela completas nunca são enviadas. Normalmente, apenas o texto reconhecido é enviado para tradução.",
+ "f4.body": "O texto é reconhecido no seu dispositivo e as capturas de tela completas nunca são enviadas. Normalmente, apenas o texto reconhecido é enviado, e somente para o serviço de IA que você escolher.",
  "f6.title": "Fala o seu idioma",
  "f6.body": "Uma interface limpa em 17 idiomas no Android, Mac e Windows, seguindo o idioma do sistema.",
  "langs.sub": "Reconhece texto em chinês, japonês, coreano, alfabetos latinos, cirílico, árabe, tailandês e devanágari, direto no seu dispositivo.",
  "faq.general": "Geral",
- "a.priv": "Não. O reconhecimento de texto roda no seu dispositivo: PaddleOCR no Android e Windows, framework Vision da Apple no Mac. Apenas o texto reconhecido é enviado à IA para tradução. Para texto em árabe, tailandês e devanágari no Android e Windows, pequenas faixas em escala de cinza apenas das linhas de texto são enviadas, nunca a captura de tela completa.",
+ "a.priv": "Não. O reconhecimento de texto é executado no seu dispositivo: PaddleOCR no Android e Windows, o framework Vision da Apple no Mac, e a captura de tela completa nunca é enviada. Normalmente, apenas o texto reconhecido é enviado. Para árabe, tailandês e hindi (devanágari) no Android e Windows, pequenas faixas em tons de cinza recortadas apenas das linhas de texto são enviadas para que sejam lidas com precisão. Tudo vai somente para o serviço de IA que você escolher.",
  "cta.title": "Leia o mundo inteiro, em todas as telas."
 }
