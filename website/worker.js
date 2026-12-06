@@ -66,6 +66,13 @@ export default {
     }
 
     const seg = p.split("/")[1] || "";
+    // /android, /mac, /windows (optionally /<lang>/mac) -> platform card on the merged page
+    const pm = p.match(/^\/(?:([a-zA-Z-]{2,7})\/)?(android|mac|windows)\/?$/i);
+    if (pm) {
+      await loadIndex(env, req);
+      const l = pm[1] && CODES.find((c) => c.toLowerCase() === pm[1].toLowerCase());
+      return Response.redirect(pageUrl(l || "en") + "#" + pm[2].toLowerCase(), 301);
+    }
     const html0 = /^[a-zA-Z-]{2,7}$/.test(seg) ? await loadIndex(env, req) : null;
     if (html0) {
       const lang = CODES.find((c) => c.toLowerCase() === seg.toLowerCase());

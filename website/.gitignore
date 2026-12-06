@@ -1,2 +1,4 @@
 .wrangler/
 node_modules/
+src/public/
+src/__pycache__/
